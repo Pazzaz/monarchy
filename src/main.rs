@@ -21,33 +21,61 @@ struct Person {
 
 fn main() {
     let mut rng = rand::rng();
-    let mut people: HashMap<usize, Person> = start_population(&mut rng);
+    let runs = 1000;
+    let mut total = 0.0;
+    for _ in 0..runs {
+        let average_age = simulate_monarchy(&mut rng, 2000.0);
+        if !average_age.is_nan() {
+            total += average_age;
+        }
+    }
 
+    println!("{}", total / (runs as f64))
+}
+
+fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64) -> f64 {
+    let mut people: HashMap<usize, Person> = start_population(rng);
     let mut current_monarch = 0;
+
+    // We skip the first monarch
+    let mut monarch_lifes: Vec<(f64, f64)> = Vec::new();
+    let monarch_start = people.get(&current_monarch).unwrap().time_death;
 
     loop {
         let monarch_person = people.get(&current_monarch).unwrap();
 
-        if monarch_person.time_born > 2000.0 {
+        if monarch_person.time_born > years {
             break;
         }
 
-        current_monarch = match find_next_monarch(&mut rng, &mut people, current_monarch) {
+        current_monarch = match find_next_monarch(rng, &mut people, current_monarch) {
             Some(new_monarch) => {
                 let new_monarch_person = people.get(&new_monarch).unwrap();
-                println!(
-                    "Found monarch: {} - {}",
-                    new_monarch_person.time_born.round(),
-                    new_monarch_person.time_death.round(),
-                );
+                monarch_lifes.push((new_monarch_person.time_born, new_monarch_person.time_death));
                 new_monarch
             }
-            None => {
-                println!("Could not find monarch");
-                break;
-            }
+            None => break,
         }
     }
+    average_reign(monarch_lifes, monarch_start)
+}
+
+fn average_reign(lifes: Vec<(f64, f64)>, mut start: f64) -> f64 {
+    let mut total_throne = 0.0;
+    let mut age_weight = 0.0;
+    for (birth, death) in lifes {
+        let reign = death - start;
+        total_throne += reign;
+
+        let age_birth = start - birth;
+        let age_death = death - birth;
+        let reign_age = (age_birth + age_death) / 2.0;
+
+        age_weight += reign_age * reign;
+        start = death;
+    }
+
+    age_weight / total_throne
 }
 
 // This is basically a depth first search, but as we're traversing up and down we check
