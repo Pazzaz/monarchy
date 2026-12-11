@@ -78,10 +78,11 @@ fn average_reign(lifes: Vec<(f64, f64)>, mut start: f64) -> f64 {
     age_weight / total_throne
 }
 
-// This is basically a depth first search, but as we're traversing up and down we check
-// if any of them are valid as the new monarch, and doesn't traverse down if we've gone
-// too far forward in time. Returns None if no new monarch is found.
-// TODO: I should probably use better data structures. Maybe each person could have a reference to its sibling/parent/first child?
+// This is basically a depth first search, but as we're traversing up and down
+// we check if any of them are valid as the new monarch, and doesn't traverse
+// down if we've gone too far forward in time. Returns None if no new monarch is
+// found. TODO: I should probably use better data structures. Maybe each person
+// could have a reference to its sibling/parent/first child?
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
     people: &mut HashMap<usize, Person>,
@@ -92,7 +93,8 @@ fn find_next_monarch<R: Rng>(
     'outer: loop {
         let considering_person = &people.get(&considering).unwrap().clone();
 
-        // If the person we're considering was born before the death of the previous monarch
+        // If the person we're considering was born before the death of the
+        // previous monarch
         if considering_person.time_born <= death_date {
             // ... and died after them...
             if death_date < considering_person.time_death {
@@ -114,8 +116,9 @@ fn find_next_monarch<R: Rng>(
             }
         }
 
-        // If the person we're considering wasn't born before the death of the previous monarch, or
-        // they and their children aren't valid monarchs, then we have to consider people later in line
+        // If the person we're considering wasn't born before the death of the
+        // previous monarch, or they and their children aren't valid
+        // monarchs, then we have to consider people later in line
 
         // Go to sibling / parent
         let mut parents = considering_person.lineage.clone();
@@ -151,7 +154,8 @@ fn valid_child(person: &Person) -> bool {
 }
 
 // TODO: What if we have a smart strategy that depends on other people?
-// Then we would still only care about the previous generations, so it should be fine.
+// Then we would still only care about the previous generations, so it should be
+// fine.
 #[must_use]
 fn generate_children<'a, R: Rng>(
     rng: &mut R,
@@ -199,11 +203,7 @@ fn start_population<R: Rng>(rng: &mut R) -> HashMap<usize, Person> {
 }
 
 fn random_person<R: Rng>(rng: &mut R, current_time: f64, lineage: Vec<usize>) -> Person {
-    let sex = if rng.random_bool(0.5) {
-        Sex::Male
-    } else {
-        Sex::Female
-    };
+    let sex = if rng.random_bool(0.5) { Sex::Male } else { Sex::Female };
 
     Person {
         lineage,
