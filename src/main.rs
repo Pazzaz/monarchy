@@ -128,7 +128,7 @@ fn find_next_monarch<R: Rng>(
             let parent_people = people.get(&parent).unwrap();
             let children = match &parent_people.children {
                 Some(x) => x,
-                None => &generate_children(rng, people, considering),
+                None => &generate_children(rng, people, parent),
             };
 
             let mut after = false;
@@ -168,6 +168,7 @@ fn generate_children<'a, R: Rng>(
     lineage.push(parent_i);
 
     let parent_birth = parent.time_born;
+    let parent_death = parent.time_death;
 
     let total = people.len();
 
@@ -175,7 +176,7 @@ fn generate_children<'a, R: Rng>(
         for j in total..(total + 3) {
             let age = current_time - parent_birth;
             assert!(age.is_positive());
-            if age >= 40.0 {
+            if age >= parent_death || age >= 40.0 {
                 break;
             }
             let new_person = random_person(rng, current_time, lineage.clone());
@@ -195,9 +196,6 @@ fn generate_children<'a, R: Rng>(
 fn start_population<R: Rng>(rng: &mut R) -> HashMap<usize, Person> {
     let mut people = HashMap::new();
     people.insert(0, random_person(rng, 0.0, Vec::new()));
-    for i in 0..5 {
-        people.insert(1 + i, random_person(rng, 30.0, vec![0]));
-    }
 
     people
 }
