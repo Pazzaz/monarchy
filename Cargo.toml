@@ -1,0 +1,8 @@
+[package]
+name = "monarchy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rand = "0.10.5"
+rand_distr = "0.6.0"
