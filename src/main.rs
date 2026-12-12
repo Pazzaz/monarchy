@@ -1,7 +1,11 @@
-use std::collections::HashMap;
+use std::{cmp::Ordering, collections::HashMap};
 
+use plotters::prelude::*;
 use rand::{Rng, RngExt};
-use rand_distr::{Normal, Weibull, num_traits::Signed};
+use rand_distr::{
+    Normal, Weibull,
+    num_traits::{Float, Signed},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Sex {
@@ -22,24 +26,98 @@ struct Person {
 fn main() {
     let mut rng = rand::rng();
     let runs = 1000;
-    let mut total = 0.0;
+    let mut dists = Vec::new();
     for _ in 0..runs {
-        let average_age = simulate_monarchy(&mut rng, 2000.0);
-        if !average_age.is_nan() {
-            total += average_age;
+        let dist = simulate_monarchy(&mut rng, 2000.0, 1);
+        dists.push(dist);
+    }
+
+    let avg = average_dist(&dists);
+    save_graph(avg, "graph.png").unwrap();
+}
+
+fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
+    let bucket_size = dists.first().unwrap().bucket_size;
+
+    let mut out = AgeDistribution::new(bucket_size);
+    for dist in dists {
+        assert!(dist.bucket_size == bucket_size);
+        out.expand_to_buckets(dist.buckets.len());
+        for (i, v) in dist.buckets.iter().enumerate() {
+            out.buckets[i] += v;
         }
     }
 
-    println!("{}", total / (runs as f64))
+    for v in &mut out.buckets {
+        *v /= dists.len() as f64;
+    }
+    out
 }
 
-fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64) -> f64 {
+fn save_graph(dist: AgeDistribution, file_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let root = BitMapBackend::new(file_name, (1000, 800)).into_drawing_area();
+
+    root.fill(&WHITE)?;
+
+    let max = ((dist.buckets.len() + 1) * dist.bucket_size) as u32;
+
+    let mut chart = ChartBuilder::on(&root)
+        .x_label_area_size(35)
+        .y_label_area_size(50)
+        .margin(5)
+        .caption("Monarch", ("sans-serif", 50.0))
+        .build_cartesian_2d(20..110u32, 0.0f64..0.03f64)?;
+
+    chart
+        .configure_mesh()
+        .disable_x_mesh()
+        .bold_line_style(WHITE.mix(0.3))
+        .y_desc("Probability")
+        .x_desc("Age")
+        .axis_desc_style(("sans-serif", 15))
+        .draw()?;
+
+    let bucket_size = dist.bucket_size as u32;
+
+    chart.draw_series(dist.buckets.into_iter().enumerate().map(|(i, b)| {
+        let x0 = i as u32 * bucket_size;
+        let x1 = x0 + bucket_size;
+        let color = ViridisRGB.get_color(0.5);
+        Rectangle::new([(x0, 0.0), (x1, b)], color.filled())
+    }))?;
+
+    // To avoid the IO failure being ignored silently, we manually call the
+    // present function
+    root.present().expect("Unable to write result to file, please make sure 'plotters-doc-data' dir exists under current dir");
+    println!("Result has been saved to {}", file_name);
+
+    Ok(())
+}
+
+struct AgeDistribution {
+    bucket_size: usize,
+    buckets: Vec<f64>,
+}
+
+impl AgeDistribution {
+    fn new(bucket_size: usize) -> Self {
+        Self { buckets: Vec::new(), bucket_size }
+    }
+
+    fn expand_to_buckets(&mut self, n: usize) {
+        if self.buckets.len() < n {
+            self.buckets.resize_with(n, || 0.0);
+        }
+    }
+}
+
+fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64, bucket_size: usize) -> AgeDistribution {
     let mut people: HashMap<usize, Person> = start_population(rng);
     let mut current_monarch = 0;
 
     // We skip the first monarch
     let mut monarch_lifes: Vec<(f64, f64)> = Vec::new();
-    let monarch_start = people.get(&current_monarch).unwrap().time_death;
+    let monarch_start: f64 = people.get(&current_monarch).unwrap().time_death;
 
     loop {
         let monarch_person = people.get(&current_monarch).unwrap();
@@ -57,25 +135,75 @@ fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64) -> f64 {
             None => break,
         }
     }
-    average_reign(monarch_lifes, monarch_start)
+    to_distribution(bucket_size, &monarch_lifes, monarch_start)
 }
 
-fn average_reign(lifes: Vec<(f64, f64)>, mut start: f64) -> f64 {
-    let mut total_throne = 0.0;
-    let mut age_weight = 0.0;
-    for (birth, death) in lifes {
-        let reign = death - start;
-        total_throne += reign;
+struct ReignInfo {
+    start_age: f64,
+    end_age: f64,
+}
 
-        let age_birth = start - birth;
-        let age_death = death - birth;
-        let reign_age = (age_birth + age_death) / 2.0;
+fn to_distribution(
+    bucket_size: usize,
+    monarch_lifes: &[(f64, f64)],
+    mut monarch_start: f64,
+) -> AgeDistribution {
+    assert!(!monarch_lifes.is_empty());
 
-        age_weight += reign_age * reign;
-        start = death;
+    let mut out = AgeDistribution::new(bucket_size);
+
+    let mut reign_info: Vec<ReignInfo> = Vec::with_capacity(monarch_lifes.len());
+
+    let mut total_years = 0.0;
+
+    for (birth, death) in monarch_lifes {
+        let start_age = monarch_start - birth;
+        let end_age = death - birth;
+        monarch_start = *death;
+
+        total_years += end_age - start_age;
+
+        reign_info.push(ReignInfo { start_age, end_age });
     }
 
-    age_weight / total_throne
+    for reign in reign_info {
+        let min_bucket = (reign.start_age / (bucket_size as f64)).floor() as usize;
+        let max_bucket = (reign.end_age / (bucket_size as f64)).floor() as usize;
+
+        out.expand_to_buckets(max_bucket + 1);
+
+        match min_bucket.cmp(&max_bucket) {
+            Ordering::Less => {
+                // First bucket
+
+                let end_of_bucket = ((min_bucket + 1) * bucket_size) as f64;
+                assert!(reign.start_age <= end_of_bucket);
+                out.buckets[min_bucket] += end_of_bucket - reign.start_age;
+
+                // Middle buckets
+                for i in (min_bucket + 1)..max_bucket {
+                    out.buckets[i] += bucket_size as f64;
+                }
+
+                // Last bucket
+                let start_of_bucket = (max_bucket * bucket_size) as f64;
+                assert!(start_of_bucket <= reign.end_age);
+                out.buckets[max_bucket] += reign.end_age - start_of_bucket;
+            }
+            Ordering::Equal => {
+                let diff = reign.end_age - reign.start_age;
+                assert!(diff <= bucket_size as f64);
+                out.buckets[min_bucket] += diff;
+            }
+            Ordering::Greater => unreachable!(),
+        }
+    }
+
+    for bucket in &mut out.buckets {
+        *bucket /= total_years;
+    }
+
+    out
 }
 
 // This is basically a depth first search, but as we're traversing up and down
@@ -150,7 +278,7 @@ fn find_next_monarch<R: Rng>(
 }
 
 fn valid_child(person: &Person) -> bool {
-    person.sex == Sex::Male
+    true
 }
 
 // TODO: What if we have a smart strategy that depends on other people?
