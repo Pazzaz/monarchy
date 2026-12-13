@@ -112,15 +112,15 @@ impl AgeDistribution {
 }
 
 fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64, bucket_size: usize) -> AgeDistribution {
-    let mut people: HashMap<usize, Person> = start_population(rng);
+    let mut people: Vec<Person> = start_population(rng);
     let mut current_monarch = 0;
 
     // We skip the first monarch
     let mut monarch_lifes: Vec<(f64, f64)> = Vec::new();
-    let monarch_start: f64 = people.get(&current_monarch).unwrap().time_death;
+    let monarch_start: f64 = people[current_monarch].time_death;
 
     loop {
-        let monarch_person = people.get(&current_monarch).unwrap();
+        let monarch_person = &people[current_monarch];
 
         if monarch_person.time_born > years {
             break;
@@ -128,7 +128,7 @@ fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64, bucket_size: usize) -> Age
 
         current_monarch = match find_next_monarch(rng, &mut people, current_monarch) {
             Some(new_monarch) => {
-                let new_monarch_person = people.get(&new_monarch).unwrap();
+                let new_monarch_person = &people[new_monarch];
                 monarch_lifes.push((new_monarch_person.time_born, new_monarch_person.time_death));
                 new_monarch
             }
@@ -213,13 +213,13 @@ fn to_distribution(
 // could have a reference to its sibling/parent/first child?
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
-    people: &mut HashMap<usize, Person>,
+    people: &mut Vec<Person>,
     monarch: usize,
 ) -> Option<usize> {
-    let death_date = people.get(&monarch).unwrap().time_death;
+    let death_date = people[monarch].time_death;
     let mut considering = monarch;
     'outer: loop {
-        let considering_person = &people.get(&considering).unwrap().clone();
+        let considering_person = &people[considering].clone();
 
         // If the person we're considering was born before the death of the
         // previous monarch
@@ -253,7 +253,7 @@ fn find_next_monarch<R: Rng>(
         let mut child = considering;
 
         while let Some(parent) = parents.pop() {
-            let parent_people = people.get(&parent).unwrap();
+            let parent_people = &people[parent];
             let children = match &parent_people.children {
                 Some(x) => x,
                 None => &generate_children(rng, people, parent),
@@ -287,11 +287,11 @@ fn valid_child(person: &Person) -> bool {
 #[must_use]
 fn generate_children<'a, R: Rng>(
     rng: &mut R,
-    people: &'a mut HashMap<usize, Person>,
+    people: &'a mut Vec<Person>,
     parent_i: usize,
 ) -> &'a Vec<usize> {
     let mut out = Vec::new();
-    let parent = people.get(&parent_i).unwrap();
+    let parent = &people[parent_i];
     let mut lineage = parent.lineage.clone();
     lineage.push(parent_i);
 
@@ -314,16 +314,16 @@ fn generate_children<'a, R: Rng>(
         }
     }
 
-    let parent2 = people.get_mut(&parent_i).unwrap();
+    let parent2 = &mut people[parent_i];
 
     parent2.children = Some(out);
 
     parent2.children.as_ref().unwrap()
 }
 
-fn start_population<R: Rng>(rng: &mut R) -> HashMap<usize, Person> {
-    let mut people = HashMap::new();
-    people.insert(0, random_person(rng, 0.0, Vec::new()));
+fn start_population<R: Rng>(rng: &mut R) -> Vec<Person> {
+    let mut people = Vec::new();
+    people.push(random_person(rng, 0.0, Vec::new()));
 
     people
 }
