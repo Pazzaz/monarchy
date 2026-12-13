@@ -134,7 +134,9 @@ fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64, bucket_size: usize) -> Age
             break;
         }
 
-        current_monarch = match find_next_monarch(rng, &mut people, current_monarch) {
+        let time_death = monarch_person.time_death;
+
+        current_monarch = match find_next_monarch(rng, &mut people, time_death) {
             Some(new_monarch) => {
                 let new_monarch_person = &people[new_monarch];
                 monarch_lifes.push((new_monarch_person.time_born, new_monarch_person.time_death));
@@ -222,10 +224,10 @@ fn to_distribution(
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
     people: &mut Vec<Person>,
-    monarch: usize,
+    death_date: f64,
 ) -> Option<usize> {
-    let death_date = people[monarch].time_death;
-    let mut considering = monarch;
+    assert!(!people.is_empty());
+    let mut considering = 0;
     'outer: loop {
         let considering_person = &people[considering].clone();
 
