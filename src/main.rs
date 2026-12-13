@@ -13,6 +13,13 @@ enum Sex {
     Female,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChildStatus {
+    Yes(usize),
+    Maybe,
+    No,
+}
+
 #[derive(Debug, Clone)]
 struct Person {
     lineage: Vec<usize>,
@@ -20,7 +27,8 @@ struct Person {
     time_born: f64,
     time_death: f64,
     time_child: Option<f64>,
-    children: Option<Vec<usize>>,
+    sibling: Option<usize>,
+    first_child: ChildStatus,
 }
 
 fn main() {
@@ -233,13 +241,8 @@ fn find_next_monarch<R: Rng>(
             }
 
             // ... if not, maybe one of their children was.
-            let children = match &considering_person.children {
-                Some(x) => x,
-                None => &generate_children(rng, people, considering),
-            };
-
-            if let Some(i) = children.get(0) {
-                considering = *i;
+            if let Some(i) = generate_children(rng, people, considering) {
+                considering = i;
                 continue;
             }
         }
@@ -249,29 +252,14 @@ fn find_next_monarch<R: Rng>(
         // monarchs, then we have to consider people later in line
 
         // Go to sibling / parent
-        let mut parents = considering_person.lineage.clone();
-        let mut child = considering;
+        let mut children = considering_person.lineage.clone();
+        children.push(considering);
 
-        while let Some(parent) = parents.pop() {
-            let parent_people = &people[parent];
-            let children = match &parent_people.children {
-                Some(x) => x,
-                None => &generate_children(rng, people, parent),
-            };
-
-            let mut after = false;
-            for &i in children {
-                if after {
-                    considering = i;
-                    continue 'outer;
-                }
-                if i == child {
-                    after = true;
-                }
+        while let Some(child) = children.pop() {
+            if let Some(sibling) = people[child].sibling {
+                considering = sibling;
+                continue 'outer;
             }
-
-            // We didn't find a
-            child = parent;
         }
         return None;
     }
@@ -289,9 +277,17 @@ fn generate_children<'a, R: Rng>(
     rng: &mut R,
     people: &'a mut Vec<Person>,
     parent_i: usize,
-) -> &'a Vec<usize> {
-    let mut out = Vec::new();
+) -> Option<usize> {
     let parent = &people[parent_i];
+
+    match parent.first_child {
+        ChildStatus::Yes(i) => return Some(i),
+        ChildStatus::No => return None,
+        ChildStatus::Maybe => {}
+    }
+
+    let mut new_children: Vec<(usize, Person)> = Vec::new();
+
     let mut lineage = parent.lineage.clone();
     lineage.push(parent_i);
 
@@ -308,17 +304,33 @@ fn generate_children<'a, R: Rng>(
                 break;
             }
             let new_person = random_person(rng, current_time, lineage.clone());
-            people.insert(j, new_person);
-            out.push(j);
+            new_children.push((j, new_person));
             current_time += 1.0 + (9.0 / 12.0);
         }
     }
 
-    let parent2 = &mut people[parent_i];
+    let status = if let Some(&(j, _)) = new_children.first() {
+        let last_child = total + new_children.len();
 
-    parent2.children = Some(out);
+        for (i, mut new_child) in new_children {
+            if i < last_child {
+                new_child.sibling = Some(i + 1);
+            }
 
-    parent2.children.as_ref().unwrap()
+            people.push(new_child);
+        }
+        ChildStatus::Yes(j)
+    } else {
+        ChildStatus::No
+    };
+
+    people[parent_i].first_child = status;
+
+    match status {
+        ChildStatus::Yes(x) => Some(x),
+        ChildStatus::No => None,
+        ChildStatus::Maybe => unreachable!(),
+    }
 }
 
 fn start_population<R: Rng>(rng: &mut R) -> Vec<Person> {
@@ -337,7 +349,8 @@ fn random_person<R: Rng>(rng: &mut R, current_time: f64, lineage: Vec<usize>) ->
         time_born: current_time,
         time_death: current_time + time_to_death(rng),
         time_child: Some(current_time + time_to_first_child(rng)),
-        children: None,
+        first_child: ChildStatus::Maybe,
+        sibling: None,
     }
 }
 
