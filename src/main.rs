@@ -258,8 +258,7 @@ fn to_distribution(
 // This is basically a depth first search, but as we're traversing up and down
 // we check if any of them are valid as the new monarch, and doesn't traverse
 // down if we've gone too far forward in time. Returns None if no new monarch is
-// found. TODO: I should probably use better data structures. Maybe each person
-// could have a reference to its sibling/parent/first child?
+// found.
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
     requirements: Requirements,
