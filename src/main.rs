@@ -1,11 +1,8 @@
-use std::{cmp::Ordering, collections::HashMap};
+use std::cmp::Ordering;
 
 use plotters::prelude::*;
 use rand::{Rng, RngExt};
-use rand_distr::{
-    Normal, Weibull,
-    num_traits::{Float, Signed},
-};
+use rand_distr::{Normal, Weibull, num_traits::Signed};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Sex {
@@ -22,7 +19,7 @@ enum ChildStatus {
 
 #[derive(Debug, Clone)]
 struct Person {
-    lineage: Vec<usize>,
+    parent: Option<usize>,
     sex: Sex,
     time_born: f64,
     time_death: f64,
@@ -31,17 +28,42 @@ struct Person {
     first_child: ChildStatus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Requirements {
+    None,
+    Men,
+}
+
 fn main() {
     let mut rng = rand::rng();
     let runs = 1000;
+    let (dist_men, fail_rate_men) = monarchy_dist(&mut rng, runs, Requirements::Men);
+    let (dist_none, fail_rate_none) = monarchy_dist(&mut rng, runs, Requirements::None);
+
+    println!("fail_rate: {} (men)", fail_rate_men);
+    println!("fail_rate: {} (none)", fail_rate_none);
+
+    save_graph(&[dist_men, dist_none], "double.png").unwrap();
+}
+
+fn monarchy_dist<R: Rng>(
+    rng: &mut R,
+    runs: usize,
+    requirements: Requirements,
+) -> (AgeDistribution, f64) {
+    let mut fails = 0;
     let mut dists = Vec::new();
+    let bucket_size = 0.05;
     for _ in 0..runs {
-        let dist = simulate_monarchy(&mut rng, 2000.0, 1);
-        dists.push(dist);
+        if let Some(dist) = simulate_monarchy(rng, 2000.0, bucket_size, requirements) {
+            dists.push(dist);
+        } else {
+            fails += 1;
+        }
     }
 
-    let avg = average_dist(&dists);
-    save_graph(avg, "graph.png").unwrap();
+    let fail_rate = fails as f64 / runs as f64;
+    (average_dist(&dists), fail_rate)
 }
 
 fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
@@ -62,19 +84,20 @@ fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
     out
 }
 
-fn save_graph(dist: AgeDistribution, file_name: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn save_graph(
+    dists: &[AgeDistribution],
+    file_name: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let root = BitMapBackend::new(file_name, (1000, 800)).into_drawing_area();
 
     root.fill(&WHITE)?;
-
-    let max = ((dist.buckets.len() + 1) * dist.bucket_size) as u32;
 
     let mut chart = ChartBuilder::on(&root)
         .x_label_area_size(35)
         .y_label_area_size(50)
         .margin(5)
         .caption("Monarch", ("sans-serif", 50.0))
-        .build_cartesian_2d(20..110u32, 0.0f64..0.03f64)?;
+        .build_cartesian_2d(0.0..110.0f64, 0.0f64..0.03f64)?;
 
     chart
         .configure_mesh()
@@ -85,14 +108,23 @@ fn save_graph(dist: AgeDistribution, file_name: &str) -> Result<(), Box<dyn std:
         .axis_desc_style(("sans-serif", 15))
         .draw()?;
 
-    let bucket_size = dist.bucket_size as u32;
+    let dists_len = dists.len();
 
-    chart.draw_series(dist.buckets.into_iter().enumerate().map(|(i, b)| {
-        let x0 = i as u32 * bucket_size;
-        let x1 = x0 + bucket_size;
-        let color = ViridisRGB.get_color(0.5);
-        Rectangle::new([(x0, 0.0), (x1, b)], color.filled())
-    }))?;
+    for (dist_i, dist) in dists.iter().enumerate() {
+        let bucket_size = dist.bucket_size;
+        let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
+
+        // Build the outline: for each bucket, go (x0, b) -> (x1, b)
+        let mut points: Vec<(f64, f64)> = Vec::with_capacity(dist.buckets.len() * 2);
+        for (i, &b) in dist.buckets.iter().enumerate() {
+            let x0 = i as f64 * bucket_size;
+            let x1 = x0 + bucket_size;
+            points.push((x0, b));
+            points.push((x1, b));
+        }
+
+        chart.draw_series(LineSeries::new(points, color.stroke_width(2)))?;
+    }
 
     // To avoid the IO failure being ignored silently, we manually call the
     // present function
@@ -103,12 +135,12 @@ fn save_graph(dist: AgeDistribution, file_name: &str) -> Result<(), Box<dyn std:
 }
 
 struct AgeDistribution {
-    bucket_size: usize,
+    bucket_size: f64,
     buckets: Vec<f64>,
 }
 
 impl AgeDistribution {
-    fn new(bucket_size: usize) -> Self {
+    fn new(bucket_size: f64) -> Self {
         Self { buckets: Vec::new(), bucket_size }
     }
 
@@ -119,7 +151,12 @@ impl AgeDistribution {
     }
 }
 
-fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64, bucket_size: usize) -> AgeDistribution {
+fn simulate_monarchy<R: Rng>(
+    rng: &mut R,
+    years: f64,
+    bucket_size: f64,
+    requirements: Requirements,
+) -> Option<AgeDistribution> {
     let mut people: Vec<Person> = start_population(rng);
     let mut current_monarch = 0;
 
@@ -136,16 +173,19 @@ fn simulate_monarchy<R: Rng>(rng: &mut R, years: f64, bucket_size: usize) -> Age
 
         let time_death = monarch_person.time_death;
 
-        current_monarch = match find_next_monarch(rng, &mut people, time_death) {
+        current_monarch = match find_next_monarch(rng, requirements, &mut people, time_death) {
             Some(new_monarch) => {
                 let new_monarch_person = &people[new_monarch];
                 monarch_lifes.push((new_monarch_person.time_born, new_monarch_person.time_death));
                 new_monarch
             }
-            None => break,
+            None => return None,
         }
     }
-    to_distribution(bucket_size, &monarch_lifes, monarch_start)
+    if monarch_lifes.is_empty() {
+        return None;
+    }
+    Some(to_distribution(bucket_size, &monarch_lifes, monarch_start))
 }
 
 struct ReignInfo {
@@ -154,7 +194,7 @@ struct ReignInfo {
 }
 
 fn to_distribution(
-    bucket_size: usize,
+    bucket_size: f64,
     monarch_lifes: &[(f64, f64)],
     mut monarch_start: f64,
 ) -> AgeDistribution {
@@ -186,7 +226,7 @@ fn to_distribution(
             Ordering::Less => {
                 // First bucket
 
-                let end_of_bucket = ((min_bucket + 1) * bucket_size) as f64;
+                let end_of_bucket = (min_bucket as f64 + 1.0) * bucket_size;
                 assert!(reign.start_age <= end_of_bucket);
                 out.buckets[min_bucket] += end_of_bucket - reign.start_age;
 
@@ -196,7 +236,7 @@ fn to_distribution(
                 }
 
                 // Last bucket
-                let start_of_bucket = (max_bucket * bucket_size) as f64;
+                let start_of_bucket = max_bucket as f64 * bucket_size;
                 assert!(start_of_bucket <= reign.end_age);
                 out.buckets[max_bucket] += reign.end_age - start_of_bucket;
             }
@@ -210,7 +250,7 @@ fn to_distribution(
     }
 
     for bucket in &mut out.buckets {
-        *bucket /= total_years;
+        *bucket /= total_years * bucket_size;
     }
 
     out
@@ -223,6 +263,7 @@ fn to_distribution(
 // could have a reference to its sibling/parent/first child?
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
+    requirements: Requirements,
     people: &mut Vec<Person>,
     death_date: f64,
 ) -> Option<usize> {
@@ -232,14 +273,13 @@ fn find_next_monarch<R: Rng>(
         let considering_person = &people[considering].clone();
 
         // If the person we're considering was born before the death of the
-        // previous monarch
-        if considering_person.time_born <= death_date {
+        // previous monarch and might be the new monarch
+        if considering_person.time_born <= death_date
+            && valid_child(requirements, considering_person)
+        {
             // ... and died after them...
             if death_date < considering_person.time_death {
-                // ... then they might be the new monarch
-                if valid_child(considering_person) {
-                    return Some(considering);
-                }
+                return Some(considering);
             }
 
             // ... if not, maybe one of their children was.
@@ -250,25 +290,31 @@ fn find_next_monarch<R: Rng>(
         }
 
         // If the person we're considering wasn't born before the death of the
-        // previous monarch, or they and their children aren't valid
+        // previous monarch, or they and/or their children aren't valid
         // monarchs, then we have to consider people later in line
 
         // Go to sibling / parent
-        let mut children = considering_person.lineage.clone();
-        children.push(considering);
+        let mut child = considering;
 
-        while let Some(child) = children.pop() {
+        loop {
             if let Some(sibling) = people[child].sibling {
                 considering = sibling;
                 continue 'outer;
+            } else if let Some(parent) = people[child].parent {
+                child = parent;
+            } else {
+                break;
             }
         }
         return None;
     }
 }
 
-fn valid_child(person: &Person) -> bool {
-    true
+fn valid_child(requirements: Requirements, person: &Person) -> bool {
+    match requirements {
+        Requirements::None => true,
+        Requirements::Men => person.sex == Sex::Male,
+    }
 }
 
 // TODO: What if we have a smart strategy that depends on other people?
@@ -290,9 +336,6 @@ fn generate_children<'a, R: Rng>(
 
     let mut new_children: Vec<(usize, Person)> = Vec::new();
 
-    let mut lineage = parent.lineage.clone();
-    lineage.push(parent_i);
-
     let parent_birth = parent.time_born;
     let parent_death = parent.time_death;
 
@@ -302,17 +345,17 @@ fn generate_children<'a, R: Rng>(
         for j in total..(total + 3) {
             let age = current_time - parent_birth;
             assert!(age.is_positive());
-            if age >= parent_death || age >= 40.0 {
+            if current_time >= parent_death || age >= 40.0 {
                 break;
             }
-            let new_person = random_person(rng, current_time, lineage.clone());
+            let new_person = random_person(rng, current_time, Some(parent_i));
             new_children.push((j, new_person));
             current_time += 1.0 + (9.0 / 12.0);
         }
     }
 
     let status = if let Some(&(j, _)) = new_children.first() {
-        let last_child = total + new_children.len();
+        let last_child = total + new_children.len() - 1;
 
         for (i, mut new_child) in new_children {
             if i < last_child {
@@ -337,16 +380,16 @@ fn generate_children<'a, R: Rng>(
 
 fn start_population<R: Rng>(rng: &mut R) -> Vec<Person> {
     let mut people = Vec::new();
-    people.push(random_person(rng, 0.0, Vec::new()));
+    people.push(random_person(rng, 0.0, None));
 
     people
 }
 
-fn random_person<R: Rng>(rng: &mut R, current_time: f64, lineage: Vec<usize>) -> Person {
+fn random_person<R: Rng>(rng: &mut R, current_time: f64, parent: Option<usize>) -> Person {
     let sex = if rng.random_bool(0.5) { Sex::Male } else { Sex::Female };
 
     Person {
-        lineage,
+        parent,
         sex,
         time_born: current_time,
         time_death: current_time + time_to_death(rng),
