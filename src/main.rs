@@ -71,7 +71,7 @@ fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
 
     let mut out = AgeDistribution::new(bucket_size);
     for dist in dists {
-        assert!(dist.bucket_size == bucket_size);
+        assert_eq!(dist.bucket_size, bucket_size);
         out.expand_to_buckets(dist.buckets.len());
         for (i, v) in dist.buckets.iter().enumerate() {
             out.buckets[i] += v;
@@ -165,22 +165,14 @@ fn simulate_monarchy<R: Rng>(
     let monarch_start: f64 = people[current_monarch].time_death;
 
     loop {
-        let monarch_person = &people[current_monarch];
-
-        if monarch_person.time_born > years {
+        if people[current_monarch].time_born > years {
             break;
         }
 
-        let time_death = monarch_person.time_death;
+        let time_death = people[current_monarch].time_death;
 
-        current_monarch = match find_next_monarch(rng, requirements, &mut people, time_death) {
-            Some(new_monarch) => {
-                let new_monarch_person = &people[new_monarch];
-                monarch_lifes.push((new_monarch_person.time_born, new_monarch_person.time_death));
-                new_monarch
-            }
-            None => return None,
-        }
+        current_monarch = find_next_monarch(rng, requirements, &mut people, time_death)?;
+        monarch_lifes.push((people[current_monarch].time_born, people[current_monarch].time_death));
     }
     if monarch_lifes.is_empty() {
         return None;
@@ -217,8 +209,8 @@ fn to_distribution(
     }
 
     for reign in reign_info {
-        let min_bucket = (reign.start_age / (bucket_size as f64)).floor() as usize;
-        let max_bucket = (reign.end_age / (bucket_size as f64)).floor() as usize;
+        let min_bucket = (reign.start_age / (bucket_size)).floor() as usize;
+        let max_bucket = (reign.end_age / (bucket_size)).floor() as usize;
 
         out.expand_to_buckets(max_bucket + 1);
 
@@ -232,7 +224,7 @@ fn to_distribution(
 
                 // Middle buckets
                 for i in (min_bucket + 1)..max_bucket {
-                    out.buckets[i] += bucket_size as f64;
+                    out.buckets[i] += bucket_size;
                 }
 
                 // Last bucket
@@ -242,7 +234,7 @@ fn to_distribution(
             }
             Ordering::Equal => {
                 let diff = reign.end_age - reign.start_age;
-                assert!(diff <= bucket_size as f64);
+                assert!(diff <= bucket_size);
                 out.buckets[min_bucket] += diff;
             }
             Ordering::Greater => unreachable!(),
@@ -321,9 +313,9 @@ fn valid_child(requirements: Requirements, person: &Person) -> bool {
 // Then we would still only care about the previous generations, so it should be
 // fine.
 #[must_use]
-fn generate_children<'a, R: Rng>(
+fn generate_children<R: Rng>(
     rng: &mut R,
-    people: &'a mut Vec<Person>,
+    people: &mut Vec<Person>,
     parent_i: usize,
 ) -> Option<usize> {
     let parent = &people[parent_i];
@@ -379,10 +371,7 @@ fn generate_children<'a, R: Rng>(
 }
 
 fn start_population<R: Rng>(rng: &mut R) -> Vec<Person> {
-    let mut people = Vec::new();
-    people.push(random_person(rng, 0.0, None));
-
-    people
+    vec![random_person(rng, 0.0, None)]
 }
 
 fn random_person<R: Rng>(rng: &mut R, current_time: f64, parent: Option<usize>) -> Person {
