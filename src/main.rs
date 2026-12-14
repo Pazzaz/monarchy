@@ -2,12 +2,18 @@ use std::cmp::Ordering;
 
 use plotters::prelude::*;
 use rand::{Rng, RngExt};
-use rand_distr::{Normal, Weibull, num_traits::Signed};
+use rand_distr::{Normal, StandardUniform, Weibull, num_traits::Signed};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Sex {
     Male,
     Female,
+}
+
+impl rand_distr::Distribution<Sex> for StandardUniform {
+    fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Sex {
+        if rng.random_bool(0.5) { Sex::Male } else { Sex::Female }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +42,7 @@ enum Requirements {
 
 fn main() {
     let mut rng = rand::rng();
-    let runs = 1000;
+    let runs = 5000;
     let (dist_men, fail_rate_men) = monarchy_dist(&mut rng, runs, Requirements::Men);
     let (dist_none, fail_rate_none) = monarchy_dist(&mut rng, runs, Requirements::None);
 
@@ -157,7 +163,7 @@ fn simulate_monarchy<R: Rng>(
     bucket_size: f64,
     requirements: Requirements,
 ) -> Option<AgeDistribution> {
-    let mut people: Vec<Person> = start_population(rng);
+    let mut people: Vec<Person> = start_population(rng, requirements);
     let mut current_monarch = 0;
 
     // We skip the first monarch
@@ -165,6 +171,7 @@ fn simulate_monarchy<R: Rng>(
     let monarch_start: f64 = people[current_monarch].time_death;
 
     loop {
+        assert!(valid_child(requirements, &people[current_monarch]));
         if people[current_monarch].time_born > years {
             break;
         }
@@ -340,7 +347,9 @@ fn generate_children<R: Rng>(
             if current_time >= parent_death || age >= 40.0 {
                 break;
             }
-            let new_person = random_person(rng, current_time, Some(parent_i));
+
+            // We don't filter generated children
+            let new_person = random_person(rng, current_time, Some(parent_i), Requirements::None);
             new_children.push((j, new_person));
             current_time += 1.0 + (9.0 / 12.0);
         }
@@ -370,12 +379,20 @@ fn generate_children<R: Rng>(
     }
 }
 
-fn start_population<R: Rng>(rng: &mut R) -> Vec<Person> {
-    vec![random_person(rng, 0.0, None)]
+fn start_population<R: Rng>(rng: &mut R, requirements: Requirements) -> Vec<Person> {
+    vec![random_person(rng, 0.0, None, requirements)]
 }
 
-fn random_person<R: Rng>(rng: &mut R, current_time: f64, parent: Option<usize>) -> Person {
-    let sex = if rng.random_bool(0.5) { Sex::Male } else { Sex::Female };
+fn random_person<R: Rng>(
+    rng: &mut R,
+    current_time: f64,
+    parent: Option<usize>,
+    requirements: Requirements,
+) -> Person {
+    let sex = match requirements {
+        Requirements::None => rng.random(),
+        Requirements::Men => Sex::Male,
+    };
 
     Person {
         parent,
