@@ -332,15 +332,13 @@ fn generate_children<R: Rng>(
         ChildStatus::Maybe => {}
     }
 
-    let mut new_children: Vec<(usize, Person)> = Vec::new();
+    let mut new_children: Vec<Person> = Vec::new();
 
     let parent_birth = parent.time_born;
     let parent_death = parent.time_death;
 
-    let total = people.len();
-
     if let Some(mut current_time) = parent.time_child {
-        for j in total..(total + 3) {
+        for _ in 0..3 {
             let age = current_time - parent_birth;
             assert!(age.is_positive());
             if current_time >= parent_death || age >= 40.0 {
@@ -349,21 +347,12 @@ fn generate_children<R: Rng>(
 
             // We don't filter generated children
             let new_person = random_person(rng, current_time, Some(parent_i), Requirements::None);
-            new_children.push((j, new_person));
+            new_children.push(new_person);
             current_time += 1.0 + (9.0 / 12.0);
         }
     }
 
-    let status = if let Some(&(j, _)) = new_children.first() {
-        let last_child = total + new_children.len() - 1;
-
-        for (i, mut new_child) in new_children {
-            if i < last_child {
-                new_child.sibling = Some(i + 1);
-            }
-
-            people.push(new_child);
-        }
+    let status = if let Some(j) = add_children(people, new_children) {
         ChildStatus::Yes(j)
     } else {
         ChildStatus::No
@@ -375,6 +364,22 @@ fn generate_children<R: Rng>(
         ChildStatus::Yes(x) => Some(x),
         ChildStatus::No => None,
         ChildStatus::Maybe => unreachable!(),
+    }
+}
+
+fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<usize> {
+    if children.len() == 0 {
+        None
+    } else {
+        let first_i = people.len();
+        if let Some((_last, rest)) = children.split_last_mut() {
+            for (i, child) in rest.iter_mut().enumerate() {
+                child.sibling = Some(first_i + i + 1);
+            }
+        }
+
+        people.extend_from_slice(&children);
+        Some(first_i)
     }
 }
 
