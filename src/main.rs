@@ -41,42 +41,78 @@ enum Requirements {
     MenOrNone,
 }
 
-fn main() {
-    let mut rng = rand::rng();
-    let runs = 5000;
-    let young_first = true;
-    let (dist_men, fail_rate_men) = monarchy_dist(&mut rng, runs, Requirements::Men, young_first);
-    let (dist_men_or_none, fail_rate_men_or_none) =
-        monarchy_dist(&mut rng, runs, Requirements::MenOrNone, young_first);
-    let (dist_none, fail_rate_none) =
-        monarchy_dist(&mut rng, runs, Requirements::None, young_first);
-
-    println!("fail_rate: {} (men)", fail_rate_men);
-    println!("fail_rate: {} (men_or_none)", fail_rate_men_or_none);
-    println!("fail_rate: {} (none)", fail_rate_none);
-
-    save_graph(&[dist_men, dist_men_or_none, dist_none], "double.png").unwrap();
+struct MonarchConfigMultiple {
+    runs: usize,
+    young_first: Vec<bool>,
+    requirements: Vec<Requirements>,
 }
 
-fn monarchy_dist<R: Rng>(
-    rng: &mut R,
+struct MonarchConfig {
     runs: usize,
-    requirements: Requirements,
     young_first: bool,
-) -> (AgeDistribution, f64) {
+    requirements: Requirements,
+}
+
+fn main() {
+    let config = MonarchConfigMultiple {
+        runs: 5000,
+        young_first: vec![false, true],
+        requirements: vec![Requirements::Men, Requirements::MenOrNone, Requirements::None],
+    };
+
+    let mut results: Vec<(String, AgeDistribution)> = Vec::new();
+
+    for &young_first in &config.young_first {
+        for &requirements in &config.requirements {
+            let single_config = MonarchConfig { runs: config.runs, young_first, requirements };
+
+            let mut rng = rand::rng();
+
+            let res = monarchy_dist(&mut rng, &single_config);
+            println!("{}", res.fail_rate);
+            let mut labels = Vec::new();
+            let s = match single_config.requirements {
+                Requirements::Men => labels.push("Male only"),
+                Requirements::MenOrNone => labels.push("Male preferred"),
+                Requirements::None => {}
+            };
+
+            if young_first {
+                labels.push("Young first");
+            }
+
+            let label = labels.join(" ");
+
+            results.push((label, res.dist));
+        }
+    }
+
+    save_graph(&results, "all.svg").unwrap();
+}
+
+struct SimulationResult {
+    dist: AgeDistribution,
+    fail_rate: f64,
+}
+
+#[must_use]
+fn monarchy_dist<R: Rng>(rng: &mut R, config: &MonarchConfig) -> SimulationResult {
     let mut fails = 0;
     let mut dists = Vec::new();
     let bucket_size = 0.05;
-    for _ in 0..runs {
-        if let Some(dist) = simulate_monarchy(rng, 2000.0, bucket_size, requirements, young_first) {
+    for _ in 0..config.runs {
+        if let Some(dist) =
+            simulate_monarchy(rng, 2000.0, bucket_size, config.requirements, config.young_first)
+        {
             dists.push(dist);
         } else {
             fails += 1;
         }
     }
 
-    let fail_rate = fails as f64 / runs as f64;
-    (average_dist(&dists), fail_rate)
+    let fail_rate = fails as f64 / config.runs as f64;
+
+    SimulationResult { dist: average_dist(&dists), fail_rate }
 }
 
 fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
@@ -98,16 +134,16 @@ fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
 }
 
 fn save_graph(
-    dists: &[AgeDistribution],
+    dists: &[(String, AgeDistribution)],
     file_name: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let root = BitMapBackend::new(file_name, (1000, 800)).into_drawing_area();
+    let root = SVGBackend::new(file_name, (1000, 800)).into_drawing_area();
 
     root.fill(&WHITE)?;
 
     let mut chart = ChartBuilder::on(&root)
-        .x_label_area_size(35)
-        .y_label_area_size(50)
+        .x_label_area_size(50)
+        .y_label_area_size(80)
         .margin(5)
         .caption("Monarch", ("sans-serif", 50.0))
         .build_cartesian_2d(0.0..110.0f64, 0.0f64..0.03f64)?;
@@ -118,16 +154,16 @@ fn save_graph(
         .bold_line_style(WHITE.mix(0.3))
         .y_desc("Probability")
         .x_desc("Age")
-        .axis_desc_style(("sans-serif", 15))
+        .axis_desc_style(("sans-serif", 30))
+        .label_style(("sans-serif", 20.0)) // tick labels
         .draw()?;
 
     let dists_len = dists.len();
 
-    for (dist_i, dist) in dists.iter().enumerate() {
+    for (dist_i, (label, dist)) in dists.iter().enumerate() {
         let bucket_size = dist.bucket_size;
         let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
 
-        // Build the outline: for each bucket, go (x0, b) -> (x1, b)
         let mut points: Vec<(f64, f64)> = Vec::with_capacity(dist.buckets.len() * 2);
         for (i, &b) in dist.buckets.iter().enumerate() {
             let x0 = i as f64 * bucket_size;
@@ -136,8 +172,21 @@ fn save_graph(
             points.push((x1, b));
         }
 
-        chart.draw_series(LineSeries::new(points, color.stroke_width(2)))?;
+        chart
+            .draw_series(LineSeries::new(points, color.stroke_width(2)))?
+            .label(label.as_str())
+            .legend(move |(x, y)| {
+                PathElement::new(vec![(x, y), (x + 20, y)], color.stroke_width(2))
+            });
     }
+
+    chart
+        .configure_series_labels()
+        .background_style(WHITE.mix(0.8))
+        .border_style(BLACK)
+        .position(SeriesLabelPosition::UpperLeft)
+        .label_font(("sans-serif", 20))
+        .draw()?;
 
     // To avoid the IO failure being ignored silently, we manually call the
     // present function
