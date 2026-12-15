@@ -94,7 +94,7 @@ fn main() {
         x.partial_cmp(&y).unwrap().reverse()
     });
 
-    save_graph(&results, "all.svg").unwrap();
+    save_graph(&results, "all.svg", true).unwrap();
 }
 
 struct SimulationResult {
@@ -106,7 +106,7 @@ struct SimulationResult {
 fn monarchy_dist<R: Rng>(rng: &mut R, config: &MonarchConfig) -> SimulationResult {
     let mut fails = 0;
     let mut dists = Vec::new();
-    let bucket_size = 0.05;
+    let bucket_size = 1.0;
     for _ in 0..config.runs {
         if let Some(dist) =
             simulate_monarchy(rng, 2000.0, bucket_size, config.requirements, config.young_first)
@@ -143,6 +143,7 @@ fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
 fn save_graph(
     dists: &[(String, AgeDistribution)],
     file_name: &str,
+    line: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let root = SVGBackend::new(file_name, (1000, 800)).into_drawing_area();
 
@@ -151,7 +152,8 @@ fn save_graph(
     let mut chart = ChartBuilder::on(&root)
         .x_label_area_size(50)
         .y_label_area_size(80)
-        .margin(5)
+        .margin(20)
+        .margin_right(40)
         .caption("Monarch", ("sans-serif", 50.0))
         .build_cartesian_2d(20.0..110.0f64, 0.0f64..0.03f64)?;
 
@@ -171,24 +173,30 @@ fn save_graph(
         let bucket_size = dist.bucket_size;
         let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
 
-        let mut points: Vec<(f64, f64)> = Vec::with_capacity(dist.buckets.len() * 2);
-        for (i, &b) in dist.buckets.iter().enumerate() {
-            let x0 = i as f64 * bucket_size;
-            let x1 = x0 + bucket_size;
-            points.push((x0, b));
-            points.push((x1, b));
-        }
+        let buckets = dist.buckets.iter().enumerate();
 
-        chart
-            .draw_series(LineSeries::new(points, color.stroke_width(2)))?
-            .label(label.as_str())
-            .legend(move |(x, y)| {
-                PathElement::new(vec![(x, y), (x + 20, y)], color.stroke_width(2))
+        let style = color.stroke_width(4);
+
+        let series = if line {
+            let points = buckets.map(|(i, &b)| ((i as f64 + 0.5) * bucket_size, b));
+            LineSeries::new(points, style)
+        } else {
+            let points = buckets.flat_map(|(i, &b)| {
+                let x0 = i as f64 * bucket_size;
+                [(x0, b), (x0 + bucket_size, b)]
             });
+            LineSeries::new(points, style)
+        };
+
+        chart.draw_series(series)?.label(label.as_str()).legend(move |(x, y)| {
+            PathElement::new(vec![(x, y), (x + 20, y)], color.stroke_width(2))
+        });
     }
 
-    let marker_radius = 6;
+    let marker_radius = 10;
     let (top, bottom) = (0.0025, 0.0008);
+
+    let mut circles = Vec::new();
 
     for (dist_i, (_, dist)) in dists.iter().enumerate() {
         let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
@@ -199,14 +207,14 @@ fn save_graph(
             top
         };
 
-        chart.draw_series(std::iter::once(Circle::new((avg, y), marker_radius, color.filled())))?;
-
-        chart.draw_series(std::iter::once(Circle::new(
-            (avg, y),
-            marker_radius,
-            WHITE.stroke_width(1),
-        )))?;
+        circles.extend([
+            Circle::new((avg, y), marker_radius, color.filled()),
+            Circle::new((avg, y), marker_radius, WHITE.stroke_width(1)),
+            Circle::new((avg, y), marker_radius + 1, BLACK.stroke_width(1)),
+        ]);
     }
+
+    chart.draw_series(circles)?;
 
     chart
         .configure_series_labels()
