@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use plotters::prelude::*;
 use rand::{Rng, RngExt};
-use rand_distr::{Normal, StandardUniform, Weibull, num_traits::Signed};
+use rand_distr::{Distribution, Gamma, Normal, StandardUniform, Weibull, num_traits::Signed};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Sex {
@@ -38,30 +38,37 @@ struct Person {
 enum Requirements {
     None,
     Men,
+    MenOrNone,
 }
 
 fn main() {
     let mut rng = rand::rng();
     let runs = 5000;
-    let (dist_men, fail_rate_men) = monarchy_dist(&mut rng, runs, Requirements::Men);
-    let (dist_none, fail_rate_none) = monarchy_dist(&mut rng, runs, Requirements::None);
+    let young_first = true;
+    let (dist_men, fail_rate_men) = monarchy_dist(&mut rng, runs, Requirements::Men, young_first);
+    let (dist_men_or_none, fail_rate_men_or_none) =
+        monarchy_dist(&mut rng, runs, Requirements::MenOrNone, young_first);
+    let (dist_none, fail_rate_none) =
+        monarchy_dist(&mut rng, runs, Requirements::None, young_first);
 
     println!("fail_rate: {} (men)", fail_rate_men);
+    println!("fail_rate: {} (men_or_none)", fail_rate_men_or_none);
     println!("fail_rate: {} (none)", fail_rate_none);
 
-    save_graph(&[dist_men, dist_none], "double.png").unwrap();
+    save_graph(&[dist_men, dist_men_or_none, dist_none], "double.png").unwrap();
 }
 
 fn monarchy_dist<R: Rng>(
     rng: &mut R,
     runs: usize,
     requirements: Requirements,
+    young_first: bool,
 ) -> (AgeDistribution, f64) {
     let mut fails = 0;
     let mut dists = Vec::new();
     let bucket_size = 0.05;
     for _ in 0..runs {
-        if let Some(dist) = simulate_monarchy(rng, 2000.0, bucket_size, requirements) {
+        if let Some(dist) = simulate_monarchy(rng, 2000.0, bucket_size, requirements, young_first) {
             dists.push(dist);
         } else {
             fails += 1;
@@ -162,6 +169,7 @@ fn simulate_monarchy<R: Rng>(
     years: f64,
     bucket_size: f64,
     requirements: Requirements,
+    young_first: bool,
 ) -> Option<AgeDistribution> {
     let mut people: Vec<Person> = start_population(rng, requirements);
     let mut current_monarch = 0;
@@ -178,13 +186,35 @@ fn simulate_monarchy<R: Rng>(
 
         let time_death = people[current_monarch].time_death;
 
-        current_monarch = find_next_monarch(rng, requirements, &mut people, time_death)?;
+        let to_test = match requirements {
+            Requirements::None => &[Requirements::None][..],
+            Requirements::Men => &[Requirements::Men][..],
+            Requirements::MenOrNone => &[Requirements::Men, Requirements::None][..],
+        };
+
+        current_monarch =
+            find_next_monarch_multiple(rng, to_test, &mut people, time_death, young_first)?;
         monarch_lifes.push((people[current_monarch].time_born, people[current_monarch].time_death));
     }
     if monarch_lifes.is_empty() {
         return None;
     }
     Some(to_distribution(bucket_size, &monarch_lifes, monarch_start))
+}
+
+fn find_next_monarch_multiple<R: Rng>(
+    rng: &mut R,
+    requirements: &[Requirements],
+    people: &mut Vec<Person>,
+    death_date: f64,
+    young_first: bool,
+) -> Option<usize> {
+    for r in requirements {
+        if let Some(x) = find_next_monarch(rng, *r, people, death_date, young_first) {
+            return Some(x);
+        }
+    }
+    None
 }
 
 struct ReignInfo {
@@ -264,6 +294,7 @@ fn find_next_monarch<R: Rng>(
     requirements: Requirements,
     people: &mut Vec<Person>,
     death_date: f64,
+    young_first: bool,
 ) -> Option<usize> {
     assert!(!people.is_empty());
     let mut considering = 0;
@@ -281,7 +312,7 @@ fn find_next_monarch<R: Rng>(
             }
 
             // ... if not, maybe one of their children was.
-            if let Some(i) = generate_children(rng, people, considering) {
+            if let Some(i) = generate_children(rng, people, considering, young_first) {
                 considering = i;
                 continue;
             }
@@ -310,7 +341,7 @@ fn find_next_monarch<R: Rng>(
 
 fn valid_child(requirements: Requirements, person: &Person) -> bool {
     match requirements {
-        Requirements::None => true,
+        Requirements::None | Requirements::MenOrNone => true,
         Requirements::Men => person.sex == Sex::Male,
     }
 }
@@ -323,6 +354,7 @@ fn generate_children<R: Rng>(
     rng: &mut R,
     people: &mut Vec<Person>,
     parent_i: usize,
+    young_first: bool,
 ) -> Option<usize> {
     let parent = &people[parent_i];
 
@@ -348,8 +380,12 @@ fn generate_children<R: Rng>(
             // We don't filter generated children
             let new_person = random_person(rng, current_time, Some(parent_i), Requirements::None);
             new_children.push(new_person);
-            current_time += 1.0 + (9.0 / 12.0);
+            let next_child_time = Gamma::new(2.5, 1.0).unwrap().sample(rng);
+            current_time += next_child_time + (9.0 / 12.0);
         }
+    }
+    if young_first {
+        new_children.reverse();
     }
 
     let status = if let Some(j) = add_children(people, new_children) {
@@ -394,7 +430,7 @@ fn random_person<R: Rng>(
     requirements: Requirements,
 ) -> Person {
     let sex = match requirements {
-        Requirements::None => rng.random(),
+        Requirements::None | Requirements::MenOrNone => rng.random(),
         Requirements::Men => Sex::Male,
     };
 
