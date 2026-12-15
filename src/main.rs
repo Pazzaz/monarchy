@@ -72,20 +72,27 @@ fn main() {
             println!("{}", res.fail_rate);
             let mut labels = Vec::new();
             let s = match single_config.requirements {
-                Requirements::Men => labels.push("Male only"),
-                Requirements::MenOrNone => labels.push("Male preferred"),
-                Requirements::None => {}
+                Requirements::Men => "male only",
+                Requirements::MenOrNone => "male preferred",
+                Requirements::None => "",
             };
+            labels.push(s);
 
-            if young_first {
-                labels.push("Young first");
-            }
+            let y = if young_first { "young first" } else { "old first" };
+            labels.push(y);
 
-            let label = labels.join(" ");
+            let label =
+                labels.into_iter().filter(|x| !x.is_empty()).collect::<Vec<&str>>().join(", ");
 
             results.push((label, res.dist));
         }
     }
+
+    results.sort_by(|a, b| {
+        let x = a.1.average();
+        let y = b.1.average();
+        x.partial_cmp(&y).unwrap().reverse()
+    });
 
     save_graph(&results, "all.svg").unwrap();
 }
@@ -146,7 +153,7 @@ fn save_graph(
         .y_label_area_size(80)
         .margin(5)
         .caption("Monarch", ("sans-serif", 50.0))
-        .build_cartesian_2d(0.0..110.0f64, 0.0f64..0.03f64)?;
+        .build_cartesian_2d(20.0..110.0f64, 0.0f64..0.03f64)?;
 
     chart
         .configure_mesh()
@@ -180,6 +187,27 @@ fn save_graph(
             });
     }
 
+    let marker_radius = 6;
+    let (top, bottom) = (0.0025, 0.0008);
+
+    for (dist_i, (_, dist)) in dists.iter().enumerate() {
+        let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
+        let avg = dist.average();
+        let y = if dists_len > 1 {
+            top - (top - bottom) * dist_i as f64 / (dists_len - 1) as f64
+        } else {
+            top
+        };
+
+        chart.draw_series(std::iter::once(Circle::new((avg, y), marker_radius, color.filled())))?;
+
+        chart.draw_series(std::iter::once(Circle::new(
+            (avg, y),
+            marker_radius,
+            WHITE.stroke_width(1),
+        )))?;
+    }
+
     chart
         .configure_series_labels()
         .background_style(WHITE.mix(0.8))
@@ -210,6 +238,18 @@ impl AgeDistribution {
         if self.buckets.len() < n {
             self.buckets.resize_with(n, || 0.0);
         }
+    }
+
+    fn average(&self) -> f64 {
+        let mut total = 0.0;
+        let mut avg_bot = 0.0;
+        let mut avg_top = 0.0;
+        for (i, bucket) in self.buckets.iter().enumerate() {
+            avg_bot += i as f64 * self.bucket_size * bucket;
+            avg_top += (i + 1) as f64 * self.bucket_size * bucket;
+            total += bucket;
+        }
+        (avg_bot + avg_top) / (2.0 * total)
     }
 }
 
