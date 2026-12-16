@@ -38,6 +38,7 @@ struct Person {
     time_born: f64,
     time_death: f64,
     time_child: Option<f64>,
+
     // Includes itself
     siblings: Option<FloatingSlice>,
     birth_order: usize,
@@ -56,7 +57,7 @@ enum Age {
 }
 
 impl Age {
-    fn to_str(&self) -> &'static str {
+    fn to_str(self) -> &'static str {
         match self {
             Age::Younger => "young",
             Age::Older => "old",
@@ -71,7 +72,7 @@ enum SexPref {
 }
 
 impl SexPref {
-    fn to_str(&self) -> &'static str {
+    fn to_str(self) -> &'static str {
         match self {
             SexPref::Male => "only male",
             SexPref::Any => "any sex",
@@ -128,14 +129,8 @@ fn to_label(configs: &[MonarchConfig]) -> String {
     out.push_str(&heir_preference);
 
     let mut constants = Vec::new();
-
-    if let Some(age_pref) = equal_age_pref {
-        constants.push(age_pref.to_str());
-    }
-
-    if let Some(sex_pref) = equal_sex_pref {
-        constants.push(sex_pref.to_str());
-    }
+    constants.extend(equal_age_pref.map(Age::to_str));
+    constants.extend(equal_sex_pref.map(SexPref::to_str));
 
     if !constants.is_empty() {
         if !out.is_empty() {
@@ -171,7 +166,7 @@ fn main() {
     for monarch_config in monarch_configs {
         let mut rng = rand::rng();
 
-        let res = monarchy_dist(&mut rng, &config, &monarch_config);
+        let res = monarchy_dist(&mut rng, &config, monarch_config);
         println!("{}", res.fail_rate);
 
         let label = to_label(monarch_config);
