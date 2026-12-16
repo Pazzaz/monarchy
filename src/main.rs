@@ -39,14 +39,44 @@ struct SimulationConfig {
     runs: usize,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Age {
+    Younger,
+    Older,
+}
+
+impl Age {
+    fn to_str(&self) -> &'static str {
+        match self {
+            Age::Younger => "young",
+            Age::Older => "old",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum SexPref {
+    Male,
+    Any,
+}
+
+impl SexPref {
+    fn to_str(&self) -> &'static str {
+        match self {
+            SexPref::Male => "only male",
+            SexPref::Any => "any sex",
+        }
+    }
+}
+
 struct MonarchConfig {
-    young_first: bool,
-    only_men: bool,
+    age_pref: Age,
+    sex_pref: SexPref,
 }
 
 impl MonarchConfig {
-    fn new(young_first: bool, only_men: bool) -> Self {
-        Self { young_first, only_men }
+    fn new(age_pref: Age, sex_pref: SexPref) -> Self {
+        Self { age_pref, sex_pref }
     }
 }
 
@@ -62,8 +92,8 @@ fn all_equal_to<A: PartialEq, I: Iterator<Item = A>>(mut iter: I) -> Option<A> {
 }
 
 fn to_label(configs: &[MonarchConfig]) -> String {
-    let equal_young_first = all_equal_to(configs.iter().map(|x| x.young_first));
-    let equal_only_men = all_equal_to(configs.iter().map(|x| x.only_men));
+    let equal_age_pref = all_equal_to(configs.iter().map(|x| x.age_pref));
+    let equal_sex_pref = all_equal_to(configs.iter().map(|x| x.sex_pref));
 
     let mut out = String::new();
 
@@ -71,19 +101,11 @@ fn to_label(configs: &[MonarchConfig]) -> String {
 
     for config in configs {
         let mut part = Vec::new();
-        if equal_young_first.is_none() {
-            if config.young_first {
-                part.push("young");
-            } else {
-                part.push("old");
-            }
+        if equal_age_pref.is_none() {
+            part.push(config.age_pref.to_str());
         }
-        if equal_only_men.is_none() {
-            if config.only_men {
-                part.push("only male");
-            } else {
-                part.push("any sex");
-            }
+        if equal_sex_pref.is_none() {
+            part.push(config.sex_pref.to_str());
         }
 
         let part_s = part.join(", ");
@@ -91,26 +113,18 @@ fn to_label(configs: &[MonarchConfig]) -> String {
             parts.push(format!("({})", part_s));
         }
     }
-    let heir_preference = parts.join("->");
+    let heir_preference = parts.join("→");
 
     out.push_str(&heir_preference);
 
     let mut constants = Vec::new();
 
-    if let Some(young_first) = equal_young_first {
-        if young_first {
-            constants.push("young");
-        } else {
-            constants.push("old");
-        }
+    if let Some(age_pref) = equal_age_pref {
+        constants.push(age_pref.to_str());
     }
 
-    if let Some(only_men) = equal_only_men {
-        if only_men {
-            constants.push("only male");
-        } else {
-            constants.push("any sex");
-        }
+    if let Some(sex_pref) = equal_sex_pref {
+        constants.push(sex_pref.to_str());
     }
 
     if !constants.is_empty() {
@@ -128,28 +142,25 @@ fn main() {
     let config = SimulationConfig { bucket_size: 1.0, runs: 5000 };
 
     let monarch_configs = [
-        &[MonarchConfig::new(false, false)][..],
-        &[MonarchConfig::new(true, false)][..],
-        &[MonarchConfig::new(true, true)][..],
-        &[MonarchConfig::new(false, true)][..],
-        &[MonarchConfig::new(true, true), MonarchConfig::new(true, false)][..],
-        &[MonarchConfig::new(false, true), MonarchConfig::new(false, false)][..],
+        &[MonarchConfig::new(Age::Older, SexPref::Any)][..],
+        &[MonarchConfig::new(Age::Younger, SexPref::Any)][..],
+        &[MonarchConfig::new(Age::Younger, SexPref::Male)][..],
+        &[MonarchConfig::new(Age::Older, SexPref::Male)][..],
+        &[
+            MonarchConfig::new(Age::Younger, SexPref::Male),
+            MonarchConfig::new(Age::Younger, SexPref::Any),
+        ][..],
+        &[
+            MonarchConfig::new(Age::Older, SexPref::Male),
+            MonarchConfig::new(Age::Older, SexPref::Any),
+        ][..],
     ];
 
     let mut results: Vec<(String, AgeDistribution)> = Vec::new();
 
     for monarch_config in monarch_configs {
-        println!("what");
-
         // We don't yet support different choices of "young_first" as backup
-        let equal_young_first = monarch_config
-            .windows(2)
-            .map(|x| match x {
-                [a, b] => a.young_first == b.young_first,
-                _ => unreachable!(),
-            })
-            .all(|x| x);
-        assert!(equal_young_first);
+        assert!(all_equal_to(monarch_config.iter().map(|x| x.age_pref)).is_some());
 
         let mut rng = rand::rng();
 
@@ -301,7 +312,9 @@ fn save_graph(
 
     // To avoid the IO failure being ignored silently, we manually call the
     // present function
-    root.present().expect("Unable to write result to file, please make sure 'plotters-doc-data' dir exists under current dir");
+    root.present().expect(
+        "Unable to write result to file, please make sure 'plotters-doc-data' dir exists under current dir",
+    );
     println!("Result has been saved to {}", file_name);
 
     Ok(())
@@ -495,7 +508,10 @@ fn find_next_monarch<R: Rng>(
 }
 
 fn valid_child(config: &MonarchConfig, person: &Person) -> bool {
-    if config.only_men { person.sex == Sex::Male } else { true }
+    match config.sex_pref {
+        SexPref::Male => person.sex == Sex::Male,
+        SexPref::Any => true,
+    }
 }
 
 // TODO: What if we have a smart strategy that depends on other people?
@@ -530,13 +546,13 @@ fn generate_children<R: Rng>(
             }
 
             // We don't filter generated children
-            let new_person = random_person(rng, current_time, Some(parent_i), false);
+            let new_person = random_person(rng, current_time, Some(parent_i), SexPref::Any);
             new_children.push(new_person);
             let next_child_time = Gamma::new(2.5, 1.0).unwrap().sample(rng);
             current_time += next_child_time + (9.0 / 12.0);
         }
     }
-    if config.young_first {
+    if config.age_pref == Age::Younger {
         new_children.reverse();
     }
 
@@ -572,16 +588,19 @@ fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<u
 }
 
 fn start_population<R: Rng>(rng: &mut R, config: &MonarchConfig) -> Vec<Person> {
-    vec![random_person(rng, 0.0, None, config.only_men)]
+    vec![random_person(rng, 0.0, None, config.sex_pref)]
 }
 
 fn random_person<R: Rng>(
     rng: &mut R,
     current_time: f64,
     parent: Option<usize>,
-    only_men: bool,
+    sex_pref: SexPref,
 ) -> Person {
-    let sex = if only_men { Sex::Male } else { rng.random() };
+    let sex = match sex_pref {
+        SexPref::Male => Sex::Male,
+        SexPref::Any => rng.random(),
+    };
 
     Person {
         parent,
