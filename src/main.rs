@@ -34,58 +34,131 @@ struct Person {
     first_child: ChildStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Requirements {
-    None,
-    Men,
-    MenOrNone,
-}
-
-struct MonarchConfigMultiple {
+struct SimulationConfig {
+    bucket_size: f64,
     runs: usize,
-    young_first: Vec<bool>,
-    requirements: Vec<Requirements>,
 }
 
 struct MonarchConfig {
-    runs: usize,
     young_first: bool,
-    requirements: Requirements,
+    only_men: bool,
+}
+
+impl MonarchConfig {
+    fn new(young_first: bool, only_men: bool) -> Self {
+        Self { young_first, only_men }
+    }
+}
+
+fn all_equal_to<A: PartialEq, I: Iterator<Item = A>>(mut iter: I) -> Option<A> {
+    let first = iter.next()?;
+
+    for i in iter {
+        if i != first {
+            return None;
+        }
+    }
+    Some(first)
+}
+
+fn to_label(configs: &[MonarchConfig]) -> String {
+    let equal_young_first = all_equal_to(configs.iter().map(|x| x.young_first));
+    let equal_only_men = all_equal_to(configs.iter().map(|x| x.only_men));
+
+    let mut out = String::new();
+
+    let mut parts = Vec::new();
+
+    for config in configs {
+        let mut part = Vec::new();
+        if equal_young_first.is_none() {
+            if config.young_first {
+                part.push("young");
+            } else {
+                part.push("old");
+            }
+        }
+        if equal_only_men.is_none() {
+            if config.only_men {
+                part.push("only male");
+            } else {
+                part.push("any sex");
+            }
+        }
+
+        let part_s = part.join(", ");
+        if !part_s.is_empty() {
+            parts.push(format!("({})", part_s));
+        }
+    }
+    let heir_preference = parts.join("->");
+
+    out.push_str(&heir_preference);
+
+    let mut constants = Vec::new();
+
+    if let Some(young_first) = equal_young_first {
+        if young_first {
+            constants.push("young");
+        } else {
+            constants.push("old");
+        }
+    }
+
+    if let Some(only_men) = equal_only_men {
+        if only_men {
+            constants.push("only male");
+        } else {
+            constants.push("any sex");
+        }
+    }
+
+    if !constants.is_empty() {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        let constants_s = constants.join(", ");
+        out.push_str(&constants_s);
+    }
+
+    out
 }
 
 fn main() {
-    let config = MonarchConfigMultiple {
-        runs: 5000,
-        young_first: vec![false, true],
-        requirements: vec![Requirements::Men, Requirements::MenOrNone, Requirements::None],
-    };
+    let config = SimulationConfig { bucket_size: 1.0, runs: 5000 };
+
+    let monarch_configs = [
+        &[MonarchConfig::new(false, false)][..],
+        &[MonarchConfig::new(true, false)][..],
+        &[MonarchConfig::new(true, true)][..],
+        &[MonarchConfig::new(false, true)][..],
+        &[MonarchConfig::new(true, true), MonarchConfig::new(true, false)][..],
+        &[MonarchConfig::new(false, true), MonarchConfig::new(false, false)][..],
+    ];
 
     let mut results: Vec<(String, AgeDistribution)> = Vec::new();
 
-    for &young_first in &config.young_first {
-        for &requirements in &config.requirements {
-            let single_config = MonarchConfig { runs: config.runs, young_first, requirements };
+    for monarch_config in monarch_configs {
+        println!("what");
 
-            let mut rng = rand::rng();
+        // We don't yet support different choices of "young_first" as backup
+        let equal_young_first = monarch_config
+            .windows(2)
+            .map(|x| match x {
+                [a, b] => a.young_first == b.young_first,
+                _ => unreachable!(),
+            })
+            .all(|x| x);
+        assert!(equal_young_first);
 
-            let res = monarchy_dist(&mut rng, &single_config);
-            println!("{}", res.fail_rate);
-            let mut labels = Vec::new();
-            let s = match single_config.requirements {
-                Requirements::Men => "male only",
-                Requirements::MenOrNone => "male preferred",
-                Requirements::None => "",
-            };
-            labels.push(s);
+        let mut rng = rand::rng();
 
-            let y = if young_first { "young first" } else { "old first" };
-            labels.push(y);
+        let res = monarchy_dist(&mut rng, &config, &monarch_config);
+        println!("{}", res.fail_rate);
 
-            let label =
-                labels.into_iter().filter(|x| !x.is_empty()).collect::<Vec<&str>>().join(", ");
+        let label = to_label(monarch_config);
 
-            results.push((label, res.dist));
-        }
+        results.push((label, res.dist));
     }
 
     results.sort_by(|a, b| {
@@ -103,26 +176,28 @@ struct SimulationResult {
 }
 
 #[must_use]
-fn monarchy_dist<R: Rng>(rng: &mut R, config: &MonarchConfig) -> SimulationResult {
+fn monarchy_dist<R: Rng>(
+    rng: &mut R,
+    sim_config: &SimulationConfig,
+    config: &[MonarchConfig],
+) -> SimulationResult {
     let mut fails = 0;
     let mut dists = Vec::new();
-    let bucket_size = 1.0;
-    for _ in 0..config.runs {
-        if let Some(dist) =
-            simulate_monarchy(rng, 2000.0, bucket_size, config.requirements, config.young_first)
-        {
+    for _ in 0..sim_config.runs {
+        if let Some(dist) = simulate_monarchy(rng, 2000.0, sim_config, config) {
             dists.push(dist);
         } else {
             fails += 1;
         }
     }
 
-    let fail_rate = fails as f64 / config.runs as f64;
+    let fail_rate = fails as f64 / sim_config.runs as f64;
 
     SimulationResult { dist: average_dist(&dists), fail_rate }
 }
 
 fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
+    // Crashes here, for unwrapping a None value
     let bucket_size = dists.first().unwrap().bucket_size;
 
     let mut out = AgeDistribution::new(bucket_size);
@@ -264,54 +339,40 @@ impl AgeDistribution {
 fn simulate_monarchy<R: Rng>(
     rng: &mut R,
     years: f64,
-    bucket_size: f64,
-    requirements: Requirements,
-    young_first: bool,
+    sim_config: &SimulationConfig,
+    configs: &[MonarchConfig],
 ) -> Option<AgeDistribution> {
-    let mut people: Vec<Person> = start_population(rng, requirements);
+    let mut people: Vec<Person> = start_population(rng, &configs[0]);
     let mut current_monarch = 0;
 
     // We skip the first monarch
     let mut monarch_lifes: Vec<(f64, f64)> = Vec::new();
     let monarch_start: f64 = people[current_monarch].time_death;
 
-    loop {
-        assert!(valid_child(requirements, &people[current_monarch]));
+    'outer: loop {
+        assert!(configs.iter().any(|x| valid_child(x, &people[current_monarch])));
         if people[current_monarch].time_born > years {
             break;
         }
 
         let time_death = people[current_monarch].time_death;
 
-        let to_test = match requirements {
-            Requirements::None => &[Requirements::None][..],
-            Requirements::Men => &[Requirements::Men][..],
-            Requirements::MenOrNone => &[Requirements::Men, Requirements::None][..],
-        };
+        for config in configs {
+            if let Some(new_monarch) = find_next_monarch(rng, config, &mut people, time_death) {
+                current_monarch = new_monarch;
+                monarch_lifes
+                    .push((people[current_monarch].time_born, people[current_monarch].time_death));
+                continue 'outer;
+            }
+        }
 
-        current_monarch =
-            find_next_monarch_multiple(rng, to_test, &mut people, time_death, young_first)?;
-        monarch_lifes.push((people[current_monarch].time_born, people[current_monarch].time_death));
+        // We couldn't find a new monarch
+        return None;
     }
     if monarch_lifes.is_empty() {
         return None;
     }
-    Some(to_distribution(bucket_size, &monarch_lifes, monarch_start))
-}
-
-fn find_next_monarch_multiple<R: Rng>(
-    rng: &mut R,
-    requirements: &[Requirements],
-    people: &mut Vec<Person>,
-    death_date: f64,
-    young_first: bool,
-) -> Option<usize> {
-    for r in requirements {
-        if let Some(x) = find_next_monarch(rng, *r, people, death_date, young_first) {
-            return Some(x);
-        }
-    }
-    None
+    Some(to_distribution(sim_config.bucket_size, &monarch_lifes, monarch_start))
 }
 
 struct ReignInfo {
@@ -388,10 +449,9 @@ fn to_distribution(
 // found.
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
-    requirements: Requirements,
+    config: &MonarchConfig,
     people: &mut Vec<Person>,
     death_date: f64,
-    young_first: bool,
 ) -> Option<usize> {
     assert!(!people.is_empty());
     let mut considering = 0;
@@ -400,16 +460,14 @@ fn find_next_monarch<R: Rng>(
 
         // If the person we're considering was born before the death of the
         // previous monarch and might be the new monarch
-        if considering_person.time_born <= death_date
-            && valid_child(requirements, considering_person)
-        {
+        if considering_person.time_born <= death_date && valid_child(config, considering_person) {
             // ... and died after them...
             if death_date < considering_person.time_death {
                 return Some(considering);
             }
 
             // ... if not, maybe one of their children was.
-            if let Some(i) = generate_children(rng, people, considering, young_first) {
+            if let Some(i) = generate_children(rng, config, people, considering) {
                 considering = i;
                 continue;
             }
@@ -436,11 +494,8 @@ fn find_next_monarch<R: Rng>(
     }
 }
 
-fn valid_child(requirements: Requirements, person: &Person) -> bool {
-    match requirements {
-        Requirements::None | Requirements::MenOrNone => true,
-        Requirements::Men => person.sex == Sex::Male,
-    }
+fn valid_child(config: &MonarchConfig, person: &Person) -> bool {
+    if config.only_men { person.sex == Sex::Male } else { true }
 }
 
 // TODO: What if we have a smart strategy that depends on other people?
@@ -449,9 +504,9 @@ fn valid_child(requirements: Requirements, person: &Person) -> bool {
 #[must_use]
 fn generate_children<R: Rng>(
     rng: &mut R,
+    config: &MonarchConfig,
     people: &mut Vec<Person>,
     parent_i: usize,
-    young_first: bool,
 ) -> Option<usize> {
     let parent = &people[parent_i];
 
@@ -475,13 +530,13 @@ fn generate_children<R: Rng>(
             }
 
             // We don't filter generated children
-            let new_person = random_person(rng, current_time, Some(parent_i), Requirements::None);
+            let new_person = random_person(rng, current_time, Some(parent_i), false);
             new_children.push(new_person);
             let next_child_time = Gamma::new(2.5, 1.0).unwrap().sample(rng);
             current_time += next_child_time + (9.0 / 12.0);
         }
     }
-    if young_first {
+    if config.young_first {
         new_children.reverse();
     }
 
@@ -516,20 +571,17 @@ fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<u
     }
 }
 
-fn start_population<R: Rng>(rng: &mut R, requirements: Requirements) -> Vec<Person> {
-    vec![random_person(rng, 0.0, None, requirements)]
+fn start_population<R: Rng>(rng: &mut R, config: &MonarchConfig) -> Vec<Person> {
+    vec![random_person(rng, 0.0, None, config.only_men)]
 }
 
 fn random_person<R: Rng>(
     rng: &mut R,
     current_time: f64,
     parent: Option<usize>,
-    requirements: Requirements,
+    only_men: bool,
 ) -> Person {
-    let sex = match requirements {
-        Requirements::None | Requirements::MenOrNone => rng.random(),
-        Requirements::Men => Sex::Male,
-    };
+    let sex = if only_men { Sex::Male } else { rng.random() };
 
     Person {
         parent,
