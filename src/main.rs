@@ -315,8 +315,8 @@ fn find_next_monarch<R: Rng>(
             // ... if not, maybe one of their children was.
             if let Some(i) = generate_children(rng, people, considering) {
                 considering = match config.age_pref {
-                    Age::Younger => i.position,
-                    Age::Older => i.position + i.len - 1,
+                    Age::Older => i.position,
+                    Age::Younger => i.position + i.len - 1,
                 };
                 continue;
             }
@@ -332,14 +332,14 @@ fn find_next_monarch<R: Rng>(
         loop {
             let birth_order = people[child].birth_order;
             match config.age_pref {
-                Age::Younger => {
+                Age::Older => {
                     if birth_order + 1 != people[child].siblings.unwrap().len {
                         considering = child + 1;
                         continue 'outer;
                     }
                 }
 
-                Age::Older => {
+                Age::Younger => {
                     if birth_order != 0 {
                         considering = child - 1;
                         continue 'outer;
