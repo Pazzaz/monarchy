@@ -28,6 +28,15 @@ enum ChildStatus {
     No,
 }
 
+impl From<Option<FloatingSlice>> for ChildStatus {
+    fn from(value: Option<FloatingSlice>) -> Self {
+        match value {
+            Some(x) => ChildStatus::Yes(x),
+            None => ChildStatus::No,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FloatingSlice {
     position: usize,
@@ -393,19 +402,9 @@ fn generate_children<R: Rng>(
         }
     }
 
-    let status = if let Some(j) = add_children(people, new_children) {
-        ChildStatus::Yes(j)
-    } else {
-        ChildStatus::No
-    };
-
-    people[parent_i].first_child = status;
-
-    match status {
-        ChildStatus::Yes(x) => Some(x),
-        ChildStatus::No => None,
-        ChildStatus::Maybe => unreachable!(),
-    }
+    let children = add_children(people, new_children);
+    people[parent_i].first_child = children.into();
+    children
 }
 
 fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<FloatingSlice> {
