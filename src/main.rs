@@ -255,8 +255,8 @@ fn to_distribution(
                 out.buckets[min_bucket] += end_of_bucket - reign.start_age;
 
                 // Middle buckets
-                for i in (min_bucket + 1)..max_bucket {
-                    out.buckets[i] += bucket_size;
+                for i in &mut out.buckets[(min_bucket + 1)..max_bucket] {
+                    *i += bucket_size;
                 }
 
                 // Last bucket
@@ -409,7 +409,7 @@ fn generate_children<R: Rng>(
 }
 
 fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<FloatingSlice> {
-    if children.len() == 0 {
+    if children.is_empty() {
         None
     } else {
         let first_i = people.len();
