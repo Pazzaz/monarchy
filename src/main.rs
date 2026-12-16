@@ -18,9 +18,15 @@ impl rand_distr::Distribution<Sex> for StandardUniform {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChildStatus {
-    Yes(usize),
+    Yes(FloatingSlice),
     Maybe,
     No,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FloatingSlice {
+    position: usize,
+    len: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -30,7 +36,9 @@ struct Person {
     time_born: f64,
     time_death: f64,
     time_child: Option<f64>,
-    sibling: Option<usize>,
+    // Includes itself
+    siblings: Option<FloatingSlice>,
+    birth_order: usize,
     first_child: ChildStatus,
 }
 
@@ -159,9 +167,6 @@ fn main() {
     let mut results: Vec<(String, AgeDistribution)> = Vec::new();
 
     for monarch_config in monarch_configs {
-        // We don't yet support different choices of "young_first" as backup
-        assert!(all_equal_to(monarch_config.iter().map(|x| x.age_pref)).is_some());
-
         let mut rng = rand::rng();
 
         let res = monarchy_dist(&mut rng, &config, &monarch_config);
@@ -480,8 +485,11 @@ fn find_next_monarch<R: Rng>(
             }
 
             // ... if not, maybe one of their children was.
-            if let Some(i) = generate_children(rng, config, people, considering) {
-                considering = i;
+            if let Some(i) = generate_children(rng, people, considering) {
+                considering = match config.age_pref {
+                    Age::Younger => i.position,
+                    Age::Older => i.position + i.len - 1,
+                };
                 continue;
             }
         }
@@ -494,10 +502,24 @@ fn find_next_monarch<R: Rng>(
         let mut child = considering;
 
         loop {
-            if let Some(sibling) = people[child].sibling {
-                considering = sibling;
-                continue 'outer;
-            } else if let Some(parent) = people[child].parent {
+            let birth_order = people[child].birth_order;
+            match config.age_pref {
+                Age::Younger => {
+                    if birth_order + 1 != people[child].siblings.unwrap().len {
+                        considering = child + 1;
+                        continue 'outer;
+                    }
+                }
+
+                Age::Older => {
+                    if birth_order != 0 {
+                        considering = child - 1;
+                        continue 'outer;
+                    }
+                }
+            }
+
+            if let Some(parent) = people[child].parent {
                 child = parent;
             } else {
                 break;
@@ -520,10 +542,9 @@ fn valid_child(config: &MonarchConfig, person: &Person) -> bool {
 #[must_use]
 fn generate_children<R: Rng>(
     rng: &mut R,
-    config: &MonarchConfig,
     people: &mut Vec<Person>,
     parent_i: usize,
-) -> Option<usize> {
+) -> Option<FloatingSlice> {
     let parent = &people[parent_i];
 
     match parent.first_child {
@@ -538,7 +559,7 @@ fn generate_children<R: Rng>(
     let parent_death = parent.time_death;
 
     if let Some(mut current_time) = parent.time_child {
-        for _ in 0..3 {
+        for i in 0..3 {
             let age = current_time - parent_birth;
             assert!(age.is_positive());
             if current_time >= parent_death || age >= 40.0 {
@@ -546,14 +567,11 @@ fn generate_children<R: Rng>(
             }
 
             // We don't filter generated children
-            let new_person = random_person(rng, current_time, Some(parent_i), SexPref::Any);
+            let new_person = random_person(rng, current_time, Some(parent_i), SexPref::Any, i);
             new_children.push(new_person);
             let next_child_time = Gamma::new(2.5, 1.0).unwrap().sample(rng);
             current_time += next_child_time + (9.0 / 12.0);
         }
-    }
-    if config.age_pref == Age::Younger {
-        new_children.reverse();
     }
 
     let status = if let Some(j) = add_children(people, new_children) {
@@ -571,24 +589,26 @@ fn generate_children<R: Rng>(
     }
 }
 
-fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<usize> {
+fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<FloatingSlice> {
     if children.len() == 0 {
         None
     } else {
         let first_i = people.len();
-        if let Some((_last, rest)) = children.split_last_mut() {
-            for (i, child) in rest.iter_mut().enumerate() {
-                child.sibling = Some(first_i + i + 1);
-            }
+        let len = children.len();
+        for child in &mut children {
+            child.siblings = Some(FloatingSlice { position: first_i, len });
         }
 
         people.extend_from_slice(&children);
-        Some(first_i)
+        Some(FloatingSlice { position: first_i, len: children.len() })
     }
 }
 
 fn start_population<R: Rng>(rng: &mut R, config: &MonarchConfig) -> Vec<Person> {
-    vec![random_person(rng, 0.0, None, config.sex_pref)]
+    let mut main_guy = random_person(rng, 0.0, None, config.sex_pref, 0);
+    main_guy.siblings = Some(FloatingSlice { position: 0, len: 1 });
+
+    vec![main_guy]
 }
 
 fn random_person<R: Rng>(
@@ -596,6 +616,7 @@ fn random_person<R: Rng>(
     current_time: f64,
     parent: Option<usize>,
     sex_pref: SexPref,
+    birth_order: usize,
 ) -> Person {
     let sex = match sex_pref {
         SexPref::Male => Sex::Male,
@@ -609,7 +630,8 @@ fn random_person<R: Rng>(
         time_death: current_time + time_to_death(rng),
         time_child: Some(current_time + time_to_first_child(rng)),
         first_child: ChildStatus::Maybe,
-        sibling: None,
+        siblings: None,
+        birth_order,
     }
 }
 
