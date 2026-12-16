@@ -2,6 +2,12 @@ use plotters::prelude::*;
 
 use crate::AgeDistribution;
 
+fn series_color(i: usize) -> RGBColor {
+    // Palette99 is a categorical palette; pick() wraps around if i >= 99.
+    let (r, g, b) = Palette99::pick(i).rgb();
+    RGBColor(r, g, b)
+}
+
 pub fn save_graph(
     dists: &[(String, AgeDistribution)],
     file_name: &str,
@@ -33,7 +39,7 @@ pub fn save_graph(
 
     for (dist_i, (label, dist)) in dists.iter().enumerate() {
         let bucket_size = dist.bucket_size;
-        let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
+        let color = series_color(dist_i);
 
         let buckets = dist.buckets.iter().enumerate();
 
@@ -56,12 +62,12 @@ pub fn save_graph(
     }
 
     let marker_radius = 10;
-    let (top, bottom) = (0.0025, 0.0008);
+    let (top, bottom) = (0.005, 0.0008);
 
     let mut circles = Vec::new();
 
     for (dist_i, (_, dist)) in dists.iter().enumerate() {
-        let color = ViridisRGB.get_color(dist_i as f64 / dists_len as f64);
+        let color = series_color(dist_i);
         let avg = dist.average();
         let y = if dists_len > 1 {
             top - (top - bottom) * dist_i as f64 / (dists_len - 1) as f64
