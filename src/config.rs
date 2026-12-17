@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::all_equal_to;
 
 pub struct SimulationConfig {
@@ -47,6 +49,24 @@ pub enum Line {
     Any,
 }
 
+impl fmt::Display for Age {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.to_str())
+    }
+}
+
+impl fmt::Display for SexPref {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.to_str())
+    }
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.to_str())
+    }
+}
+
 impl Line {
     fn to_str(self) -> &'static str {
         match self {
@@ -82,15 +102,9 @@ pub fn to_label(configs: &[MonarchConfig]) -> String {
 
     for config in configs {
         let mut part = Vec::new();
-        if equal_age_pref.is_none() {
-            part.push(config.age_pref.to_str());
-        }
-        if equal_sex_pref.is_none() {
-            part.push(config.sex_pref.to_str());
-        }
-        if equal_royal_line.is_none() {
-            part.push(config.royal_line.to_str());
-        }
+        push_string_if_none(&mut part, equal_age_pref, config.age_pref);
+        push_string_if_none(&mut part, equal_sex_pref, config.sex_pref);
+        push_string_if_none(&mut part, equal_royal_line, config.royal_line);
 
         let part_s = part.join(", ");
         if !part_s.is_empty() {
@@ -102,9 +116,9 @@ pub fn to_label(configs: &[MonarchConfig]) -> String {
     out.push_str(&heir_preference);
 
     let mut constants = Vec::new();
-    constants.extend(equal_age_pref.map(Age::to_str));
-    constants.extend(equal_sex_pref.map(SexPref::to_str));
-    constants.extend(equal_royal_line.map(Line::to_str));
+    push_string_if_some(&mut constants, equal_age_pref);
+    push_string_if_some(&mut constants, equal_sex_pref);
+    push_string_if_some(&mut constants, equal_royal_line);
 
     if !constants.is_empty() {
         if !out.is_empty() {
@@ -115,4 +129,16 @@ pub fn to_label(configs: &[MonarchConfig]) -> String {
     }
 
     out
+}
+
+fn push_string_if_none<T: fmt::Display>(vs: &mut Vec<String>, s: Option<T>, v: T) {
+    if s.is_none() {
+        vs.push(v.to_string());
+    }
+}
+
+fn push_string_if_some<T: fmt::Display>(vs: &mut Vec<String>, s: Option<T>) {
+    if let Some(x) = s {
+        vs.push(x.to_string());
+    }
 }
