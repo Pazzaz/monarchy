@@ -9,7 +9,7 @@ use rand::{Rng, RngExt};
 use rand_distr::{Distribution, Gamma, Normal, StandardUniform, Weibull, num_traits::Signed};
 
 use crate::{
-    config::{Age, MonarchConfig, SexPref, SimulationConfig, to_label},
+    config::{Age, Line, MonarchConfig, SexPref, SimulationConfig, to_label},
     dist::{BucketDistribution, average_dist},
 };
 
@@ -76,17 +76,21 @@ fn main() {
     let config = SimulationConfig::default();
 
     let monarch_configs = [
-        &[MonarchConfig::new(Age::Older, SexPref::Any)][..],
-        &[MonarchConfig::new(Age::Younger, SexPref::Any)][..],
-        &[MonarchConfig::new(Age::Younger, SexPref::Male)][..],
-        &[MonarchConfig::new(Age::Older, SexPref::Male)][..],
+        // &[MonarchConfig::new(Age::Older, SexPref::Any, Line::Heirs)][..],
+        // &[MonarchConfig::new(Age::Younger, SexPref::Any, Line::Heirs)][..],
+        // &[MonarchConfig::new(Age::Younger, SexPref::Male, Line::Heirs)][..],
+        // &[MonarchConfig::new(Age::Older, SexPref::Male, Line::Heirs)][..],
         &[
-            MonarchConfig::new(Age::Younger, SexPref::Male),
-            MonarchConfig::new(Age::Younger, SexPref::Any),
+            MonarchConfig::new(Age::Younger, SexPref::Male, Line::Heirs),
+            MonarchConfig::new(Age::Younger, SexPref::Any, Line::Heirs),
         ][..],
         &[
-            MonarchConfig::new(Age::Older, SexPref::Male),
-            MonarchConfig::new(Age::Older, SexPref::Any),
+            MonarchConfig::new(Age::Older, SexPref::Male, Line::Heirs),
+            MonarchConfig::new(Age::Older, SexPref::Any, Line::Heirs),
+        ][..],
+        &[
+            MonarchConfig::new(Age::Older, SexPref::Male, Line::Heirs),
+            MonarchConfig::new(Age::Older, SexPref::Male, Line::Any),
         ][..],
     ];
 
@@ -260,15 +264,22 @@ fn find_next_monarch<R: Rng>(
     'outer: loop {
         let considering_person = &people[considering].clone();
 
-        // If the person we're considering was born before the death of the
-        // previous monarch and might be the new monarch
-        if considering_person.time_born <= death_date && valid_child(config, considering_person) {
-            // ... and died after them...
-            if death_date < considering_person.time_death {
-                return Some(considering);
-            }
+        // If the person we're considering is alive and valid, choose them.
+        if considering_person.time_born <= death_date
+            && death_date < considering_person.time_death
+            && valid_child(config, considering_person)
+        {
+            return Some(considering);
+        }
 
-            // ... if not, maybe one of their children was.
+        let check_children: bool = match config.royal_line {
+            Line::Heirs => valid_child(config, considering_person),
+            Line::Any => true,
+        };
+
+        // If the person was born before the death of the monarch, we'll check
+        // their children
+        if considering_person.time_born <= death_date && check_children {
             if let Some(i) = generate_children(rng, people, considering) {
                 considering = match config.age_pref {
                     Age::Older => i.position,
