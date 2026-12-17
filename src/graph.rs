@@ -38,7 +38,7 @@ pub fn save_graph(
     let dists_len = dists.len();
 
     for (dist_i, (label, dist)) in dists.iter().enumerate() {
-        let bucket_size = dist.bucket_size;
+        let bucket_size = dist.bucket_size();
         let color = series_color(dist_i);
 
         let buckets = dist.buckets.iter().enumerate();
