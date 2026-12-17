@@ -265,14 +265,15 @@ fn find_next_monarch<R: Rng>(
 
         // If the person was born before the death of the monarch, we'll check
         // their children
-        if considering_person.time_born <= death_date && check_children {
-            if let Some(i) = generate_children(rng, people, considering) {
-                considering = match requirement.age {
-                    Age::Older => i.position,
-                    Age::Younger => i.position + i.len - 1,
-                };
-                continue;
-            }
+        if considering_person.time_born <= death_date
+            && check_children
+            && let Some(i) = generate_children(rng, people, considering)
+        {
+            considering = match requirement.age {
+                Age::Older => i.position,
+                Age::Younger => i.position + i.len - 1,
+            };
+            continue;
         }
 
         // If the person we're considering wasn't born before the death of the
