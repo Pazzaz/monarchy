@@ -86,7 +86,7 @@ fn main() {
         ][..],
     ];
 
-    let mut results: Vec<(String, AgeDistribution)> = Vec::new();
+    let mut results: Vec<(String, BucketDistribution)> = Vec::new();
 
     for monarch_config in monarch_configs {
         let mut rng = rand::rng();
@@ -109,7 +109,7 @@ fn main() {
 }
 
 struct SimulationResult {
-    dist: AgeDistribution,
+    dist: BucketDistribution,
     fail_rate: f64,
 }
 
@@ -134,11 +134,11 @@ fn monarchy_dist<R: Rng>(
     SimulationResult { dist: average_dist(&dists), fail_rate }
 }
 
-fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
+fn average_dist(dists: &[BucketDistribution]) -> BucketDistribution {
     // Crashes here, for unwrapping a None value
     let bucket_size = dists.first().unwrap().bucket_size;
 
-    let mut out = AgeDistribution::new(bucket_size);
+    let mut out = BucketDistribution::new(bucket_size);
     for dist in dists {
         assert_eq!(dist.bucket_size, bucket_size);
         out.expand_to_buckets(dist.buckets.len());
@@ -153,12 +153,12 @@ fn average_dist(dists: &[AgeDistribution]) -> AgeDistribution {
     out
 }
 
-struct AgeDistribution {
+struct BucketDistribution {
     bucket_size: f64,
     buckets: Vec<f64>,
 }
 
-impl AgeDistribution {
+impl BucketDistribution {
     fn new(bucket_size: f64) -> Self {
         Self { buckets: Vec::new(), bucket_size }
     }
@@ -187,7 +187,7 @@ fn simulate_monarchy<R: Rng>(
     years: f64,
     sim_config: &SimulationConfig,
     configs: &[MonarchConfig],
-) -> Option<AgeDistribution> {
+) -> Option<BucketDistribution> {
     let mut people: Vec<Person> = start_population(rng, &configs[0]);
     let mut current_monarch = 0;
 
@@ -230,10 +230,10 @@ fn to_distribution(
     bucket_size: f64,
     monarch_lifes: &[(f64, f64)],
     mut monarch_start: f64,
-) -> AgeDistribution {
+) -> BucketDistribution {
     assert!(!monarch_lifes.is_empty());
 
-    let mut out = AgeDistribution::new(bucket_size);
+    let mut out = BucketDistribution::new(bucket_size);
 
     let mut reign_info: Vec<ReignInfo> = Vec::with_capacity(monarch_lifes.len());
 

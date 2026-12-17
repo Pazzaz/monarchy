@@ -1,6 +1,6 @@
 use plotters::prelude::*;
 
-use crate::AgeDistribution;
+use crate::BucketDistribution;
 
 fn series_color(i: usize) -> RGBColor {
     // Palette99 is a categorical palette; pick() wraps around if i >= 99.
@@ -9,7 +9,7 @@ fn series_color(i: usize) -> RGBColor {
 }
 
 pub fn save_graph(
-    dists: &[(String, AgeDistribution)],
+    dists: &[(String, BucketDistribution)],
     file_name: &str,
     line: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
