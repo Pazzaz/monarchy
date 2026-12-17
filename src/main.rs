@@ -110,12 +110,12 @@ struct SimulationResult {
 fn monarchy_dist<R: Rng>(
     rng: &mut R,
     sim_config: &SimulationConfig,
-    config: &[MonarchRequirement],
+    requirements: &[MonarchRequirement],
 ) -> SimulationResult {
     let mut fails = 0;
     let mut dists = Vec::new();
     for _ in 0..sim_config.runs {
-        if let Some(dist) = simulate_monarchy(rng, 2000.0, sim_config, config) {
+        if let Some(dist) = simulate_monarchy(rng, 2000.0, sim_config, requirements) {
             dists.push(dist);
         } else {
             fails += 1;
@@ -131,9 +131,9 @@ fn simulate_monarchy<R: Rng>(
     rng: &mut R,
     years: f64,
     sim_config: &SimulationConfig,
-    configs: &[MonarchRequirement],
+    requirements: &[MonarchRequirement],
 ) -> Option<BucketDistribution> {
-    let mut people: Vec<Person> = start_population(rng, &configs[0]);
+    let mut people: Vec<Person> = start_population(rng, &requirements[0]);
     let mut current_monarch = 0;
 
     // We skip the first monarch
@@ -141,15 +141,16 @@ fn simulate_monarchy<R: Rng>(
     let monarch_start: f64 = people[current_monarch].time_death;
 
     'outer: loop {
-        assert!(configs.iter().any(|x| valid_child(x, &people[current_monarch])));
+        assert!(requirements.iter().any(|x| valid_child(x, &people[current_monarch])));
         if people[current_monarch].time_born > years {
             break;
         }
 
         let time_death = people[current_monarch].time_death;
 
-        for config in configs {
-            if let Some(new_monarch) = find_next_monarch(rng, config, &mut people, time_death) {
+        for requirement in requirements {
+            if let Some(new_monarch) = find_next_monarch(rng, requirement, &mut people, time_death)
+            {
                 current_monarch = new_monarch;
                 monarch_lifes
                     .push((people[current_monarch].time_born, people[current_monarch].time_death));
@@ -374,8 +375,8 @@ fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<F
     }
 }
 
-fn start_population<R: Rng>(rng: &mut R, config: &MonarchRequirement) -> Vec<Person> {
-    let mut main_guy = random_person(rng, 0.0, None, config.sex, 0);
+fn start_population<R: Rng>(rng: &mut R, requirement: &MonarchRequirement) -> Vec<Person> {
+    let mut main_guy = random_person(rng, 0.0, None, requirement.sex, 0);
     main_guy.siblings = Some(FloatingSlice { position: 0, len: 1 });
 
     vec![main_guy]

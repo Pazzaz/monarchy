@@ -106,11 +106,11 @@ pub fn to_label(config: &MonarchConfig) -> String {
 
     let mut parts = Vec::new();
 
-    for config in &config.requirements {
+    for requirement in &config.requirements {
         let mut part = Vec::new();
-        push_string_if_none(&mut part, equal_age_pref, config.age);
-        push_string_if_none(&mut part, equal_sex_pref, config.sex);
-        push_string_if_none(&mut part, equal_royal_line, config.line);
+        push_string_if_none(&mut part, equal_age_pref, requirement.age);
+        push_string_if_none(&mut part, equal_sex_pref, requirement.sex);
+        push_string_if_none(&mut part, equal_royal_line, requirement.line);
 
         let part_s = part.join(", ");
         if !part_s.is_empty() {
