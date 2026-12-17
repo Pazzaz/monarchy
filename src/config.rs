@@ -1,7 +1,11 @@
 use std::fmt;
 
+use serde::Deserialize;
+
 use crate::all_equal_to;
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct SimulationConfig {
     pub bucket_size: f64,
     pub runs: usize,
@@ -13,7 +17,8 @@ impl Default for SimulationConfig {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Age {
     Younger,
     Older,
@@ -28,7 +33,8 @@ impl Age {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum SexPref {
     Male,
     Any,
@@ -43,7 +49,8 @@ impl SexPref {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Line {
     Heirs,
     Any,
@@ -76,35 +83,34 @@ impl Line {
     }
 }
 
-pub struct MonarchConfig {
-    pub age_pref: Age,
-    pub sex_pref: SexPref,
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct MonarchRequirement {
+    pub age: Age,
+    pub sex: SexPref,
 
     // When looking for heirs, where should we "look down" in the royal line? E.g. should we
     // include children of people who could not become monarchs themselves.
-    pub royal_line: Line,
+    pub line: Line,
 }
 
-impl MonarchConfig {
-    pub fn new(age_pref: Age, sex_pref: SexPref, royal_line: Line) -> Self {
-        Self { age_pref, sex_pref, royal_line }
-    }
-}
-
-pub fn to_label(configs: &[MonarchConfig]) -> String {
-    let equal_age_pref = all_equal_to(configs.iter().map(|x| x.age_pref));
-    let equal_sex_pref = all_equal_to(configs.iter().map(|x| x.sex_pref));
-    let equal_royal_line = all_equal_to(configs.iter().map(|x| x.royal_line));
+pub fn to_label(config: &MonarchConfig) -> String {
+    let equal_age_pref = all_equal_to(config.requirements.iter().map(|x| x.age));
+    let equal_sex_pref = all_equal_to(config.requirements.iter().map(|x| x.sex));
+    let equal_royal_line = all_equal_to(config.requirements.iter().map(|x| x.line));
 
     let mut out = String::new();
 
+    out.push_str(&config.name);
+    out.push_str(": ");
+
     let mut parts = Vec::new();
 
-    for config in configs {
+    for config in &config.requirements {
         let mut part = Vec::new();
-        push_string_if_none(&mut part, equal_age_pref, config.age_pref);
-        push_string_if_none(&mut part, equal_sex_pref, config.sex_pref);
-        push_string_if_none(&mut part, equal_royal_line, config.royal_line);
+        push_string_if_none(&mut part, equal_age_pref, config.age);
+        push_string_if_none(&mut part, equal_sex_pref, config.sex);
+        push_string_if_none(&mut part, equal_royal_line, config.line);
 
         let part_s = part.join(", ");
         if !part_s.is_empty() {
@@ -141,4 +147,27 @@ fn push_string_if_some<T: fmt::Display>(vs: &mut Vec<String>, s: Option<T>) {
     if let Some(x) = s {
         vs.push(x.to_string());
     }
+}
+
+pub struct MonarchConfig {
+    pub name: String,
+    pub requirements: Vec<MonarchRequirement>,
+}
+
+use toml::Table;
+
+#[derive(Debug, Deserialize)]
+struct ConfigToml {
+    monarchs: Table,
+    simulation: SimulationConfig,
+}
+
+pub fn configs_from_str(s: &str) -> Option<(Vec<MonarchConfig>, SimulationConfig)> {
+    let toml: ConfigToml = toml::from_str(s).unwrap();
+    let mut out = Vec::new();
+    for (key, value) in toml.monarchs {
+        let monarch_configs: Vec<MonarchRequirement> = value.try_into().ok()?;
+        out.push(MonarchConfig { name: key, requirements: monarch_configs });
+    }
+    Some((out, toml.simulation))
 }

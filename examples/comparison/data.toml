@@ -1,0 +1,25 @@
+[monarchs]
+"younger" = [
+    { "age" = "younger", "sex" = "male", "line" = "heirs" },
+    { "age" = "younger", "sex" = "any", "line" = "heirs" },
+]
+
+"older" = [
+    { "age" = "older", "sex" = "male", "line" = "heirs" },
+    { "age" = "older", "sex" = "any", "line" = "heirs" },
+]
+
+"complicated" = [
+    { "age" = "older", "sex" = "male", "line" = "heirs" },
+    { "age" = "older", "sex" = "male", "line" = "any" },
+    { "age" = "older", "sex" = "any", "line" = "heirs" },
+    { "age" = "older", "sex" = "any", "line" = "any" },
+]
+
+
+[simulation]
+# Amount of dynasties to simulate
+runs = 5000
+
+# Width of buckets in the probability density graph, in year
+bucket-size = 1

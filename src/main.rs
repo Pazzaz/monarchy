@@ -2,14 +2,16 @@ mod config;
 mod dist;
 mod graph;
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, fs};
 
 use graph::save_graph;
 use rand::{Rng, RngExt};
 use rand_distr::{Distribution, Gamma, Normal, StandardUniform, Weibull, num_traits::Signed};
 
 use crate::{
-    config::{Age, Line, MonarchConfig, SexPref, SimulationConfig, to_label},
+    config::{
+        Age, Line, MonarchRequirement, SexPref, SimulationConfig, configs_from_str, to_label,
+    },
     dist::{BucketDistribution, average_dist},
 };
 
@@ -73,36 +75,19 @@ fn all_equal_to<A: PartialEq, I: Iterator<Item = A>>(mut iter: I) -> Option<A> {
 }
 
 fn main() {
-    let config = SimulationConfig::default();
-
-    let monarch_configs = [
-        // &[MonarchConfig::new(Age::Older, SexPref::Any, Line::Heirs)][..],
-        // &[MonarchConfig::new(Age::Younger, SexPref::Any, Line::Heirs)][..],
-        // &[MonarchConfig::new(Age::Younger, SexPref::Male, Line::Heirs)][..],
-        // &[MonarchConfig::new(Age::Older, SexPref::Male, Line::Heirs)][..],
-        &[
-            MonarchConfig::new(Age::Younger, SexPref::Male, Line::Heirs),
-            MonarchConfig::new(Age::Younger, SexPref::Any, Line::Heirs),
-        ][..],
-        &[
-            MonarchConfig::new(Age::Older, SexPref::Male, Line::Heirs),
-            MonarchConfig::new(Age::Older, SexPref::Any, Line::Heirs),
-        ][..],
-        &[
-            MonarchConfig::new(Age::Older, SexPref::Male, Line::Heirs),
-            MonarchConfig::new(Age::Older, SexPref::Male, Line::Any),
-        ][..],
-    ];
+    let config_path = "./examples/comparison/data.toml";
+    let toml_str = fs::read_to_string(config_path).unwrap();
+    let (monarch_configs, sim_config) = configs_from_str(&toml_str).unwrap();
 
     let mut results: Vec<(String, BucketDistribution)> = Vec::new();
 
     for monarch_config in monarch_configs {
         let mut rng = rand::rng();
 
-        let res = monarchy_dist(&mut rng, &config, monarch_config);
+        let res = monarchy_dist(&mut rng, &sim_config, &monarch_config.requirements);
         println!("{}", res.fail_rate);
 
-        let label = to_label(monarch_config);
+        let label = to_label(&monarch_config);
 
         results.push((label, res.dist));
     }
@@ -125,7 +110,7 @@ struct SimulationResult {
 fn monarchy_dist<R: Rng>(
     rng: &mut R,
     sim_config: &SimulationConfig,
-    config: &[MonarchConfig],
+    config: &[MonarchRequirement],
 ) -> SimulationResult {
     let mut fails = 0;
     let mut dists = Vec::new();
@@ -146,7 +131,7 @@ fn simulate_monarchy<R: Rng>(
     rng: &mut R,
     years: f64,
     sim_config: &SimulationConfig,
-    configs: &[MonarchConfig],
+    configs: &[MonarchRequirement],
 ) -> Option<BucketDistribution> {
     let mut people: Vec<Person> = start_population(rng, &configs[0]);
     let mut current_monarch = 0;
@@ -255,7 +240,7 @@ fn to_distribution(
 // found.
 fn find_next_monarch<R: Rng>(
     rng: &mut R,
-    config: &MonarchConfig,
+    requirement: &MonarchRequirement,
     people: &mut Vec<Person>,
     death_date: f64,
 ) -> Option<usize> {
@@ -267,13 +252,13 @@ fn find_next_monarch<R: Rng>(
         // If the person we're considering is alive and valid, choose them.
         if considering_person.time_born <= death_date
             && death_date < considering_person.time_death
-            && valid_child(config, considering_person)
+            && valid_child(requirement, considering_person)
         {
             return Some(considering);
         }
 
-        let check_children: bool = match config.royal_line {
-            Line::Heirs => valid_child(config, considering_person),
+        let check_children: bool = match requirement.line {
+            Line::Heirs => valid_child(requirement, considering_person),
             Line::Any => true,
         };
 
@@ -281,7 +266,7 @@ fn find_next_monarch<R: Rng>(
         // their children
         if considering_person.time_born <= death_date && check_children {
             if let Some(i) = generate_children(rng, people, considering) {
-                considering = match config.age_pref {
+                considering = match requirement.age {
                     Age::Older => i.position,
                     Age::Younger => i.position + i.len - 1,
                 };
@@ -298,7 +283,7 @@ fn find_next_monarch<R: Rng>(
 
         loop {
             let birth_order = people[child].birth_order;
-            match config.age_pref {
+            match requirement.age {
                 Age::Older => {
                     if birth_order + 1 != people[child].siblings.unwrap().len {
                         considering = child + 1;
@@ -324,8 +309,8 @@ fn find_next_monarch<R: Rng>(
     }
 }
 
-fn valid_child(config: &MonarchConfig, person: &Person) -> bool {
-    match config.sex_pref {
+fn valid_child(config: &MonarchRequirement, person: &Person) -> bool {
+    match config.sex {
         SexPref::Male => person.sex == Sex::Male,
         SexPref::Any => true,
     }
@@ -389,8 +374,8 @@ fn add_children(people: &mut Vec<Person>, mut children: Vec<Person>) -> Option<F
     }
 }
 
-fn start_population<R: Rng>(rng: &mut R, config: &MonarchConfig) -> Vec<Person> {
-    let mut main_guy = random_person(rng, 0.0, None, config.sex_pref, 0);
+fn start_population<R: Rng>(rng: &mut R, config: &MonarchRequirement) -> Vec<Person> {
+    let mut main_guy = random_person(rng, 0.0, None, config.sex, 0);
     main_guy.siblings = Some(FloatingSlice { position: 0, len: 1 });
 
     vec![main_guy]
