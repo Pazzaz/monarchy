@@ -2,8 +2,6 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::all_equal_to;
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct SimulationConfig {
@@ -135,6 +133,17 @@ pub fn to_label(config: &MonarchConfig) -> String {
     }
 
     out
+}
+
+fn all_equal_to<A: PartialEq, I: Iterator<Item = A>>(mut iter: I) -> Option<A> {
+    let first = iter.next()?;
+
+    for i in iter {
+        if i != first {
+            return None;
+        }
+    }
+    Some(first)
 }
 
 fn push_string_if_none<T: fmt::Display>(vs: &mut Vec<String>, s: Option<T>, v: T) {
