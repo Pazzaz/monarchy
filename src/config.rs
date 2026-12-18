@@ -156,18 +156,35 @@ pub struct MonarchConfig {
 
 use toml::Table;
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct GraphConfig {
+    #[serde(default = "default_min_age")]
+    pub min_age: f64,
+    #[serde(default = "default_max_age")]
+    pub max_age: f64,
+}
+
+fn default_min_age() -> f64 {
+    20.0
+}
+fn default_max_age() -> f64 {
+    110.0
+}
+
 #[derive(Debug, Deserialize)]
 struct ConfigToml {
     monarchs: Table,
     simulation: SimulationConfig,
+    graph: GraphConfig,
 }
 
-pub fn configs_from_str(s: &str) -> Option<(Vec<MonarchConfig>, SimulationConfig)> {
+pub fn configs_from_str(s: &str) -> Option<(Vec<MonarchConfig>, SimulationConfig, GraphConfig)> {
     let toml: ConfigToml = toml::from_str(s).unwrap();
     let mut out = Vec::new();
     for (key, value) in toml.monarchs {
         let monarch_configs: Vec<MonarchRequirement> = value.try_into().ok()?;
         out.push(MonarchConfig { name: key, requirements: monarch_configs });
     }
-    Some((out, toml.simulation))
+    Some((out, toml.simulation, toml.graph))
 }

@@ -1,6 +1,6 @@
 use plotters::prelude::*;
 
-use crate::BucketDistribution;
+use crate::{BucketDistribution, config::GraphConfig};
 
 fn series_color(i: usize) -> RGBColor {
     // Palette99 is a categorical palette; pick() wraps around if i >= 99.
@@ -12,6 +12,7 @@ pub fn save_graph(
     dists: &[(String, BucketDistribution)],
     file_name: &str,
     line: bool,
+    config: GraphConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let root = SVGBackend::new(file_name, (1000, 800)).into_drawing_area();
 
@@ -23,7 +24,7 @@ pub fn save_graph(
         .margin(20)
         .margin_right(40)
         .caption("Monarch", ("sans-serif", 50.0))
-        .build_cartesian_2d(20.0..110.0f64, 0.0f64..0.03f64)?;
+        .build_cartesian_2d(config.min_age..config.max_age, 0.0f64..0.03f64)?;
 
     chart
         .configure_mesh()

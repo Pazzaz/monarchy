@@ -23,3 +23,6 @@ runs = 5000
 
 # Width of buckets in the probability density graph, in year
 bucket-size = 1
+
+[graph]
+min-age = 10

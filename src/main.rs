@@ -77,7 +77,7 @@ fn all_equal_to<A: PartialEq, I: Iterator<Item = A>>(mut iter: I) -> Option<A> {
 fn main() {
     let config_path = "./examples/comparison/data.toml";
     let toml_str = fs::read_to_string(config_path).unwrap();
-    let (monarch_configs, sim_config) = configs_from_str(&toml_str).unwrap();
+    let (monarch_configs, sim_config, graph_config) = configs_from_str(&toml_str).unwrap();
 
     let mut results: Vec<(String, BucketDistribution)> = Vec::new();
 
@@ -98,7 +98,7 @@ fn main() {
         x.partial_cmp(&y).unwrap().reverse()
     });
 
-    save_graph(&results, "all.svg", true).unwrap();
+    save_graph(&results, "all.svg", true, graph_config).unwrap();
 }
 
 struct SimulationResult {
